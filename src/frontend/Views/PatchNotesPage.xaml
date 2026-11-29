@@ -20,9 +20,30 @@
     <ScrollViewer>
         <StackPanel Padding="24,16,24,32" Spacing="0" MaxWidth="720" HorizontalAlignment="Left">
             <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Patch notes" />
-            <TextBlock Margin="0,4,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Everything added and fixed in cleanup 0.1.7, since 0.1.6." TextWrapping="Wrap" />
+            <TextBlock Margin="0,4,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="What changed in cleanup 0.1.8, followed by 0.1.7." TextWrapping="Wrap" />
 
             <TextBlock Style="{StaticResource GroupStyle}" Text="Added" />
+
+            <TextBlock Style="{StaticResource TopicStyle}" Text="Photos and Videos" />
+            <TextBlock Style="{StaticResource NoteStyle}" Text="Dates come from the photo or video itself, then from the file name, then from when the file last changed. The preview says which one was used." />
+            <TextBlock Style="{StaticResource NoteStyle}" Text="More camera raw photos and video types are recognized." />
+            <TextBlock Style="{StaticResource NoteStyle}" Text="Options can include subfolders, up to eight levels down. The preview shows where each file came from." />
+            <TextBlock Style="{StaticResource NoteStyle}" Text="Options can also sort photos and videos together, use day folders, put screenshots in their own folder, or rename files by date. These are off until you turn them on." />
+            <TextBlock Style="{StaticResource NoteStyle}" Text="Live Photos and sidecar files move together. Undo checks the whole group before putting any of it back." />
+            <TextBlock Style="{StaticResource NoteStyle}" Text="Find exact duplicates compares file contents and moves reviewed copies to a Duplicates folder. Nothing is deleted. It is off until you turn it on." />
+
+            <TextBlock Style="{StaticResource GroupStyle}" Text="Fixed" />
+
+            <TextBlock Style="{StaticResource TopicStyle}" Text="Opening and closing" />
+            <TextBlock Style="{StaticResource NoteStyle}" Text="Closing cleanup soon after opening it, during a folder scan, or while the app list is loading no longer ends in a crash." />
+            <TextBlock Style="{StaticResource NoteStyle}" Text="cleanup opens faster." />
+
+            <TextBlock Style="{StaticResource TopicStyle}" Text="Layout" />
+            <TextBlock Style="{StaticResource NoteStyle}" Text="The title-bar buttons no longer sit under minimize, maximize, and close." />
+            <TextBlock Style="{StaticResource NoteStyle}" Text="Text in Folders no longer runs under its buttons, and the Applications search box is no longer cut off in a narrow window." />
+            <TextBlock Style="{StaticResource NoteStyle}" Text="When nothing can be sorted, the files staying in place are listed with the reason." />
+
+            <TextBlock Style="{StaticResource GroupStyle}" Text="Earlier: 0.1.7" />
 
             <TextBlock Style="{StaticResource TopicStyle}" Text="Photos and Videos" />
             <TextBlock Style="{StaticResource NoteStyle}" Text="Photos and Videos under Organize sort files now instead of saying Coming soon." />
@@ -30,7 +51,7 @@
             <TextBlock Style="{StaticResource NoteStyle}" Text="Each file goes into a year and month folder for the date it was taken or recorded. Options can use year folders or month folders instead, and can put the folders somewhere else." />
             <TextBlock Style="{StaticResource NoteStyle}" Text="Photo dates come from camera data in JPEG, HEIC, AVIF, PNG, WebP, TIFF, and camera raw files. Video dates come from MP4, MOV, M4V, and 3GP files." />
             <TextBlock Style="{StaticResource NoteStyle}" Text="A file without that date uses the date it last changed. The preview says which date was used." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Other files stay where they are. Only files directly in the chosen folder are sorted, and subfolders are left as they are." />
+            <TextBlock Style="{StaticResource NoteStyle}" Text="Other files stay where they are. Subfolders are left alone unless you turn them on in Options." />
             <TextBlock Style="{StaticResource NoteStyle}" Text="Every move is previewed first, nothing is overwritten, and History can undo it." />
 
             <TextBlock Style="{StaticResource TopicStyle}" Text="Recently running" />

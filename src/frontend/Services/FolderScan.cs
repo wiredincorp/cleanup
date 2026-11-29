@@ -1,8 +1,10 @@
+using System.IO.Enumeration;
+
 namespace Cleanup.Services;
 
 /// <summary>
 /// Walks one folder tree and lists its children by size, name, or path.
-/// shortcut: every file stays in memory so search can sort it; switch to an on-disk index if a scan uses too much RAM.
+/// Retains names and sizes for in-memory search.
 /// </summary>
 internal static class FolderScan
 {
@@ -11,10 +13,17 @@ internal static class FolderScan
     internal sealed class Node
     {
         public string Name { get; init; } = "";
-        public string FullPath { get; init; } = "";
+        private string? _fullPath;
+        public string FullPath
+        {
+            get => _fullPath ??= Parent is null ? Name : Path.Join(Parent.FullPath, Name);
+            init => _fullPath = value;
+        }
+        public Node? Parent { get; init; }
         public bool IsFolder { get; init; }
         public ulong Size { get; set; }
-        public List<Node> Children { get; } = new();
+        private List<Node>? _children;
+        public List<Node> Children => _children ??= new List<Node>();
     }
 
     internal sealed class Result
@@ -39,14 +48,6 @@ internal static class FolderScan
             },
         };
         result.Log.Add($"{Stamp()} Scanning {fullRoot}");
-        if (!Directory.Exists(fullRoot))
-        {
-            result.Skipped++;
-            result.Log.Add($"{Stamp()} Skipped {fullRoot}: folder is missing");
-            Finish(result, fullRoot);
-            return result;
-        }
-
         var pending = new Stack<Walk>();
         pending.Push(new Walk(result.Root));
         try
@@ -55,76 +56,39 @@ internal static class FolderScan
             {
                 cancel.ThrowIfCancellationRequested();
                 Walk walk = pending.Peek();
-                if (!walk.Started)
-                {
-                    walk.Started = true;
-                    try
-                    {
-                        walk.Entries = Directory.EnumerateFileSystemEntries(walk.Node.FullPath).GetEnumerator();
-                    }
-                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                    {
-                        NoteSkip(result, walk.Node.FullPath, error.Message);
-                        FinishWalk(pending, onFolder);
-                        continue;
-                    }
-                }
-
-                string? entry = null;
-                bool moved = false;
                 try
                 {
-                    moved = walk.Entries!.MoveNext();
-                    if (moved)
+                    if (walk.Entries is null)
                     {
-                        entry = walk.Entries.Current;
+                        // Recheck directory attributes before opening it. File metadata comes
+                        // from enumeration, so this check costs one lookup per directory.
+                        if ((File.GetAttributes(walk.Node.FullPath) & FileAttributes.ReparsePoint) != 0)
+                        {
+                            NoteSkip(result, walk.Node.FullPath, "link or junction");
+                            FinishWalk(pending, onFolder);
+                            continue;
+                        }
+                        walk.Entries = Enumerate(walk.Node.FullPath).GetEnumerator();
+                    }
+                    if (walk.Entries.MoveNext())
+                    {
+                        Entry entry = walk.Entries.Current;
+                        if (!TryAdd(result, walk.Node, walk.Scope, entry, out Node node))
+                            continue;
+                        if (node.IsFolder)
+                        {
+                            pending.Push(new Walk(node));
+                            progress?.Invoke(node.FullPath);
+                        }
+                        continue;
                     }
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
                     NoteSkip(result, walk.Node.FullPath, error.Message);
-                    FinishWalk(pending, onFolder);
-                    continue;
-                }
-                if (!moved)
-                {
-                    FinishWalk(pending, onFolder);
-                    continue;
                 }
 
-                try
-                {
-                    FileAttributes attributes = File.GetAttributes(entry!);
-                    if ((attributes & FileAttributes.ReparsePoint) != 0)
-                    {
-                        NoteSkip(result, entry!, "link or junction");
-                        continue;
-                    }
-                    if (IsProtectedSystem(entry!) || IsDriveRootSystemFile(entry!, attributes))
-                    {
-                        NoteSkip(result, entry!, "needed for Windows");
-                        continue;
-                    }
-                    if ((attributes & FileAttributes.Directory) != 0)
-                    {
-                        var folder = new Node { Name = Path.GetFileName(entry!), FullPath = entry!, IsFolder = true };
-                        walk.Node.Children.Add(folder);
-                        result.FolderCount++;
-                        pending.Push(new Walk(folder));
-                        progress?.Invoke(entry!);
-                    }
-                    else
-                    {
-                        ulong length = Length(entry!);
-                        walk.Node.Children.Add(new Node { Name = Path.GetFileName(entry!), FullPath = entry!, Size = length });
-                        walk.Node.Size += length;
-                        result.FileCount++;
-                    }
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    NoteSkip(result, entry!, error.Message);
-                }
+                FinishWalk(pending, onFolder);
             }
         }
         finally
@@ -151,21 +115,14 @@ internal static class FolderScan
             Root = new Node { Name = DisplayName(fullRoot), FullPath = fullRoot, IsFolder = true },
         };
         result.Log.Add($"{Stamp()} Scanning {fullRoot}");
-        if (!Directory.Exists(fullRoot))
-        {
-            result.Skipped++;
-            result.Log.Add($"{Stamp()} Skipped {fullRoot}: folder is missing");
-            Finish(result, fullRoot);
-            return result;
-        }
-
-        List<string> entries;
+        Entry[] entries;
         try
         {
-            entries = Directory.EnumerateFileSystemEntries(fullRoot)
-                .OrderBy(ScanRank)
-                .ThenBy(path => path, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            entries = Enumerate(fullRoot)
+                .Select(entry => { cancel.ThrowIfCancellationRequested(); return entry; })
+                .OrderBy(entry => ScanRank(entry.Name))
+                .ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -174,179 +131,199 @@ internal static class FolderScan
             return result;
         }
 
-        foreach (string entry in entries)
+        ProtectionScope scope = GetScope(fullRoot);
+        foreach (Entry entry in entries)
         {
             cancel.ThrowIfCancellationRequested();
-            try
+            if (!TryAdd(result, result.Root, scope, entry, out Node node))
+                continue;
+            if (node.IsFolder)
             {
-                FileAttributes attributes = File.GetAttributes(entry);
-                    if ((attributes & FileAttributes.ReparsePoint) != 0)
-                    {
-                        NoteSkip(result, entry, "link or junction");
-                        continue;
-                    }
-                    if (IsProtectedSystem(entry) || IsDriveRootSystemFile(entry, attributes))
-                    {
-                        NoteSkip(result, entry, "needed for Windows");
-                        continue;
-                    }
-                if ((attributes & FileAttributes.Directory) != 0)
-                {
-                    Result child = Read(entry, cancel, progress);
-                    result.Root.Children.Add(child.Root);
-                    result.Root.Size += child.Root.Size;
-                    result.FolderCount += 1 + child.FolderCount;
-                    result.FileCount += child.FileCount;
-                    result.Skipped += child.Skipped;
-                    result.Log.AddRange(child.Log);
-                    onChild(child.Root);
-                }
-                else
-                {
-                    ulong length = Length(entry);
-                    var file = new Node { Name = Path.GetFileName(entry), FullPath = entry, Size = length };
-                    result.Root.Children.Add(file);
-                    result.Root.Size += length;
-                    result.FileCount++;
-                    onChild(file);
-                }
+                Result child = Read(node.FullPath, cancel, progress);
+                node.Children.AddRange(child.Root.Children);
+                node.Size = child.Root.Size;
+                result.Root.Size += node.Size;
+                result.FolderCount += child.FolderCount;
+                result.FileCount += child.FileCount;
+                result.Skipped += child.Skipped;
+                result.Log.AddRange(child.Log);
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                NoteSkip(result, entry, error.Message);
-            }
+            onChild(node);
         }
 
         Finish(result, fullRoot);
         return result;
     }
 
-    public static IReadOnlyList<Node> Rows(Node scope, string? query, Column column, bool descending)
+    public static IReadOnlyList<Node> Rows(Node scope, string? query, Column column, bool descending) =>
+        Find([], scope, query?.Trim() ?? "", column, descending, int.MaxValue, CancellationToken.None).Nodes;
+
+    internal sealed record SearchResult(Node[] Nodes, int Total);
+
+    /// <summary>Searches a snapshot of completed folders or browses a completed subtree.</summary>
+    public static SearchResult Find(IReadOnlyList<Node> completed, Node? scope, string query, Column sort,
+        bool descending, int maximum, CancellationToken cancel)
     {
-        IEnumerable<Node> source = string.IsNullOrWhiteSpace(query) ? scope.Children : Matching(scope, query.Trim());
-        IOrderedEnumerable<Node> ordered = column switch
+        cancel.ThrowIfCancellationRequested();
+        bool searching = query.Length > 0;
+        bool byPath = query.Contains('\\') || query.Contains('/');
+        if (byPath) query = query.Replace('/', '\\');
+        IEnumerable<Node> source = scope is not null
+            ? searching ? Descendants(scope) : scope.Children
+            : searching ? WithFiles(completed) : completed;
+
+        // Only retain as many matches as the list can display.
+        Comparer<Node> order = NodeOrder(sort, descending);
+        var worstFirst = Comparer<Node>.Create((left, right) => order.Compare(right, left));
+        var best = new PriorityQueue<Node, Node>(worstFirst);
+        int count = 0;
+        foreach (Node node in source)
         {
-            Column.Name => descending
-                ? source.OrderByDescending(node => node.Name, StringComparer.OrdinalIgnoreCase)
-                : source.OrderBy(node => node.Name, StringComparer.OrdinalIgnoreCase),
-            Column.Path => descending
-                ? source.OrderByDescending(node => node.FullPath, StringComparer.OrdinalIgnoreCase)
-                : source.OrderBy(node => node.FullPath, StringComparer.OrdinalIgnoreCase),
-            _ => descending
-                ? source.OrderByDescending(node => node.Size)
-                : source.OrderBy(node => node.Size),
-        };
-        return ordered.ThenBy(node => node.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            cancel.ThrowIfCancellationRequested();
+            if (searching && !(byPath ? node.FullPath : node.Name).Contains(query, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            count++;
+            if (best.Count < maximum)
+                best.Enqueue(node, node);
+            else
+                best.EnqueueDequeue(node, node);
+        }
+
+        var results = new Node[best.Count];
+        for (int index = results.Length - 1; index >= 0; index--)
+            results[index] = best.Dequeue();
+        return new SearchResult(results, count);
     }
 
-    public static IReadOnlyList<Node> SortList(IReadOnlyList<Node> entries, string? query, Column column, bool descending)
-    {
-        IEnumerable<Node> source = string.IsNullOrWhiteSpace(query)
-            ? entries
-            : entries.Where(node => node.Name.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase));
-        IOrderedEnumerable<Node> ordered = column switch
+    private static Comparer<Node> NodeOrder(Column column, bool descending) =>
+        Comparer<Node>.Create((left, right) =>
         {
-            Column.Name => descending
-                ? source.OrderByDescending(node => node.Name, StringComparer.OrdinalIgnoreCase)
-                : source.OrderBy(node => node.Name, StringComparer.OrdinalIgnoreCase),
-            Column.Path => descending
-                ? source.OrderByDescending(node => node.FullPath, StringComparer.OrdinalIgnoreCase)
-                : source.OrderBy(node => node.FullPath, StringComparer.OrdinalIgnoreCase),
-            _ => descending
-                ? source.OrderByDescending(node => node.Size)
-                : source.OrderBy(node => node.Size),
-        };
-        return ordered.ThenBy(node => node.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            int order = column switch
+            {
+                Column.Name => StringComparer.OrdinalIgnoreCase.Compare(left!.Name, right!.Name),
+                Column.Path => StringComparer.OrdinalIgnoreCase.Compare(left!.FullPath, right!.FullPath),
+                _ => left!.Size.CompareTo(right!.Size),
+            };
+            return order == 0 ? StringComparer.OrdinalIgnoreCase.Compare(left!.Name, right!.Name)
+                : descending ? -Math.Sign(order) : order;
+        });
+
+    private static IEnumerable<Node> WithFiles(IReadOnlyList<Node> completed)
+    {
+        foreach (Node folder in completed)
+        {
+            yield return folder;
+            foreach (Node child in folder.Children)
+            {
+                if (!child.IsFolder)
+                    yield return child;
+            }
+        }
     }
 
-    private static IEnumerable<Node> Matching(Node scope, string query)
+    private static IEnumerable<Node> Descendants(Node scope)
     {
-        var found = new List<Node>();
         var pending = new Stack<Node>();
-        foreach (Node child in scope.Children)
+        pending.Push(scope);
+        while (pending.TryPop(out Node? folder))
         {
-            pending.Push(child);
-        }
-        while (pending.Count > 0)
-        {
-            Node node = pending.Pop();
-            if (node.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
+            foreach (Node node in folder.Children)
             {
-                found.Add(node);
-            }
-            for (int index = node.Children.Count - 1; index >= 0; index--)
-            {
-                pending.Push(node.Children[index]);
+                yield return node;
+                if (node.IsFolder) pending.Push(node);
             }
         }
-        return found;
     }
 
-    private sealed class Walk
+    private readonly record struct Entry(string Name, FileAttributes Attributes, ulong Length);
+    private enum ProtectionScope { Drive, ProgramFiles, Protected, Other }
+
+    private static readonly EnumerationOptions ScanOptions = new()
     {
-        public Walk(Node node) => Node = node;
-        public Node Node { get; }
-        public IEnumerator<string>? Entries { get; set; }
-        public bool Started { get; set; }
-        public void Dispose()
+        BufferSize = 64 * 1024,
+        AttributesToSkip = 0,
+        IgnoreInaccessible = false,
+    };
+
+    private static FileSystemEnumerable<Entry> Enumerate(string path) =>
+        new(path, static (ref FileSystemEntry entry) => new Entry(entry.FileName.ToString(), entry.Attributes, (ulong)entry.Length), ScanOptions);
+
+    private static bool TryAdd(Result result, Node parent, ProtectionScope scope, Entry entry, out Node node)
+    {
+        bool link = (entry.Attributes & FileAttributes.ReparsePoint) != 0;
+        if (link || IsProtectedEntry(scope, entry.Name) ||
+            (scope == ProtectionScope.Drive && (entry.Attributes & FileAttributes.System) != 0))
         {
-            Entries?.Dispose();
-            Entries = null;
+            NoteSkip(result, Path.Join(parent.FullPath, entry.Name), link ? "link or junction" : "needed for Windows");
+            node = null!;
+            return false;
         }
+
+        bool directory = (entry.Attributes & FileAttributes.Directory) != 0;
+        node = new Node { Name = entry.Name, Parent = parent, IsFolder = directory, Size = directory ? 0 : entry.Length };
+        parent.Children.Add(node);
+        if (directory)
+            result.FolderCount++;
+        else
+        {
+            parent.Size += node.Size;
+            result.FileCount++;
+        }
+        return true;
+    }
+
+    private sealed class Walk(Node node)
+    {
+        public Node Node { get; } = node;
+        public ProtectionScope Scope { get; } = GetScope(node.FullPath);
+        public IEnumerator<Entry>? Entries { get; set; }
+        public void Dispose() => Entries?.Dispose();
     }
 
     private static void FinishWalk(Stack<Walk> pending, Action<Node>? onFolder)
     {
         Walk done = pending.Pop();
         done.Dispose();
-        if (pending.Count > 0)
-        {
-            pending.Peek().Node.Size += done.Node.Size;
-        }
+        if (pending.TryPeek(out Walk? parent))
+            parent.Node.Size += done.Node.Size;
         onFolder?.Invoke(done.Node);
     }
 
     internal static bool IsProtectedSystem(string path)
     {
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-        string root = Path.GetPathRoot(full) ?? "";
-        string relative = root.Length > 0 && full.StartsWith(root, StringComparison.OrdinalIgnoreCase)
-            ? full[root.Length..].TrimStart('\\')
-            : full;
-        if (relative.Length == 0)
-        {
-            return false;
-        }
-        string[] parts = relative.Split('\\');
-        if (IsSystemFolder(parts[0]))
-        {
-            return true;
-        }
-        if (parts.Length >= 2 && parts[0].StartsWith("Program Files", StringComparison.OrdinalIgnoreCase) && IsWindowsComponent(parts[1]))
-        {
-            return true;
-        }
-        string file = parts[^1];
-        return file.Equals("pagefile.sys", StringComparison.OrdinalIgnoreCase)
-            || file.Equals("hiberfil.sys", StringComparison.OrdinalIgnoreCase)
-            || file.Equals("swapfile.sys", StringComparison.OrdinalIgnoreCase);
+        return Path.GetDirectoryName(full) is { } parent && IsProtectedEntry(GetScope(parent), Path.GetFileName(full));
     }
 
-    private static bool IsDriveRootSystemFile(string path, FileAttributes attributes)
+    private static ProtectionScope GetScope(string path)
     {
-        if ((attributes & FileAttributes.System) == 0)
-        {
-            return false;
-        }
-        string? parent = Path.GetDirectoryName(path);
-        string? root = Path.GetPathRoot(path);
-        return parent is not null && root is not null && string.Equals(
-            Path.TrimEndingDirectorySeparator(parent),
-            Path.TrimEndingDirectorySeparator(root),
-            StringComparison.OrdinalIgnoreCase);
+        ReadOnlySpan<char> relative = path.AsSpan(Path.GetPathRoot(path.AsSpan()).Length).TrimStart(Path.DirectorySeparatorChar);
+        if (relative.IsEmpty)
+            return ProtectionScope.Drive;
+        int separator = relative.IndexOf(Path.DirectorySeparatorChar);
+        ReadOnlySpan<char> first = separator < 0 ? relative : relative[..separator];
+        if (IsSystemFolder(first))
+            return ProtectionScope.Protected;
+        if (!first.StartsWith("Program Files", StringComparison.OrdinalIgnoreCase))
+            return ProtectionScope.Other;
+        if (separator < 0)
+            return ProtectionScope.ProgramFiles;
+        ReadOnlySpan<char> second = relative[(separator + 1)..];
+        separator = second.IndexOf(Path.DirectorySeparatorChar);
+        if (separator >= 0) second = second[..separator];
+        return IsWindowsComponent(second) ? ProtectionScope.Protected : ProtectionScope.Other;
     }
 
-    private static bool IsSystemFolder(string name) =>
+    private static bool IsProtectedEntry(ProtectionScope scope, ReadOnlySpan<char> name) =>
+        scope == ProtectionScope.Protected
+        || (scope == ProtectionScope.Drive && IsSystemFolder(name))
+        || (scope == ProtectionScope.ProgramFiles && IsWindowsComponent(name))
+        || name.Equals("pagefile.sys", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("hiberfil.sys", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("swapfile.sys", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSystemFolder(ReadOnlySpan<char> name) =>
         name.Equals("Windows", StringComparison.OrdinalIgnoreCase)
         || name.Equals("$Recycle.Bin", StringComparison.OrdinalIgnoreCase)
         || name.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase)
@@ -356,23 +333,11 @@ internal static class FolderScan
         || name.Equals("Boot", StringComparison.OrdinalIgnoreCase)
         || name.Equals("EFI", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsWindowsComponent(string name) =>
+    private static bool IsWindowsComponent(ReadOnlySpan<char> name) =>
         name.Equals("WindowsApps", StringComparison.OrdinalIgnoreCase)
         || name.Equals("ModifiableWindowsApps", StringComparison.OrdinalIgnoreCase)
         || name.Equals("Windows Defender", StringComparison.OrdinalIgnoreCase)
         || name.Equals("Windows NT", StringComparison.OrdinalIgnoreCase);
-
-    private static ulong Length(string path)
-    {
-        try
-        {
-            return (ulong)new FileInfo(path).Length;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            return 0;
-        }
-    }
 
     private static void NoteSkip(Result result, string path, string reason)
     {
@@ -391,12 +356,12 @@ internal static class FolderScan
     private static void Finish(Result result, string root) =>
         result.Log.Add($"{Stamp()} Finished {root}: {result.FolderCount} folders, {result.FileCount} files, {result.Skipped} skipped, {result.Root.Size} bytes");
 
-    private static int ScanRank(string path)
+    private static readonly string[] FirstFolders = ["Users", "Program Files", "Program Files (x86)", "Windows", "Games", "Steam", "XboxGames", "ProgramData"];
+
+    private static int ScanRank(string name)
     {
-        string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
-        string[] first = ["Users", "Program Files", "Program Files (x86)", "Windows", "Games", "Steam", "XboxGames", "ProgramData"];
-        int index = Array.FindIndex(first, item => item.Equals(name, StringComparison.OrdinalIgnoreCase));
-        return index < 0 ? first.Length : index;
+        int index = Array.FindIndex(FirstFolders, item => item.Equals(name, StringComparison.OrdinalIgnoreCase));
+        return index < 0 ? FirstFolders.Length : index;
     }
 
     private static string DisplayName(string path)

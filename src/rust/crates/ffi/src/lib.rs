@@ -42,7 +42,7 @@ macro_rules! cancellable_export {
             unsafe { start(out_operation, out_error, || {
                 let request: $request = parse_request(request, request_len)?;
                 Operation::spawn("cleanup-files", move |sink: &Sink| {
-                    let value = $worker(&request, &|| sink.is_cancelled());
+                    let value = ($worker)(&request, sink);
                     match value {
                         Ok(value) => sink.send(&serde_json::json!({"type":"result", "value":value})),
                         Err(error) => sink.send(&serde_json::json!({"type":"error", "error":error})),
@@ -56,12 +56,16 @@ macro_rules! cancellable_export {
 cancellable_export!(
     cln_organize_plan_start,
     cleanup_organizer::PlanRequest,
-    cleanup_organizer::plan_with_cancel
+    |request, sink: &Sink| cleanup_organizer::plan_with_progress(
+        request,
+        &|| sink.is_cancelled(),
+        &|progress| sink.send(&serde_json::json!({"type":"progress", "value":progress})),
+    )
 );
 cancellable_export!(
     cln_organize_apply_start,
     cleanup_organizer::ApplyRequest,
-    cleanup_organizer::apply_with_cancel
+    |request, sink: &Sink| cleanup_organizer::apply_with_cancel(request, &|| sink.is_cancelled())
 );
 
 pub const CLN_OK: i32 = 0;

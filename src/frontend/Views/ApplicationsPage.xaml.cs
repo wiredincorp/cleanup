@@ -117,6 +117,9 @@ public sealed partial class ApplicationsPage : Page
     {
         if (sender is FrameworkElement row && row.ContextFlyout is { } menu)
         {
+            // Flyouts open outside the page's tree, so they need the page's theme handed to them.
+            if (menu is MenuFlyout items)
+                items.MenuFlyoutPresenterStyle = new Style(typeof(MenuFlyoutPresenter)) { Setters = { new Setter(FrameworkElement.RequestedThemeProperty, ActualTheme) } };
             menu.ShowAt(row, new FlyoutShowOptions { Position = e.GetPosition(row) });
             e.Handled = true;
         }
@@ -171,7 +174,6 @@ public sealed partial class ApplicationsPage : Page
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme,
-            Style = (Style)Application.Current.Resources["DefaultContentDialogStyle"],
         };
         await dialog.ShowAsync();
 
@@ -248,7 +250,6 @@ public sealed partial class ApplicationsPage : Page
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme,
-            Style = (Style)Application.Current.Resources["DefaultContentDialogStyle"],
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary)
         {

@@ -81,6 +81,11 @@ impl LockedFile {
         self.0.metadata()
     }
 
+    /// Reads from the same file whose identity will be checked.
+    pub fn reader(&self) -> &File {
+        &self.0
+    }
+
     pub fn move_to(
         self,
         destination: &Path,

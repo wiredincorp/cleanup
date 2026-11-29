@@ -52,6 +52,8 @@ pub use cleanup_core::files::FileIdentity;
 #[serde(rename_all = "camelCase")]
 pub struct PlannedMove {
     pub op_id: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub companion_of: Option<u32>,
     pub source: String,
     pub destination: String,
 }
@@ -267,6 +269,7 @@ pub struct BatchSummary {
 #[derive(Debug, Clone, Default)]
 pub struct MoveState {
     pub op_id: u32,
+    pub companion_of: Option<u32>,
     pub source: String,
     pub destination: String,
     pub moved: bool,
@@ -309,6 +312,7 @@ fn organize_batch_events<'a>(
                         .iter()
                         .map(|op| MoveState {
                             op_id: op.op_id,
+                            companion_of: op.companion_of,
                             source: op.source.clone(),
                             destination: op.destination.clone(),
                             ..Default::default()
@@ -631,11 +635,13 @@ mod tests {
             at_unix_ms: 1,
             operations: vec![
                 PlannedMove {
+                    companion_of: None,
                     op_id: 1,
                     source: r"C:\d\a.png".into(),
                     destination: r"C:\d\Images\a.png".into(),
                 },
                 PlannedMove {
+                    companion_of: None,
                     op_id: 2,
                     source: r"C:\d\b.pdf".into(),
                     destination: r"C:\d\Documents\b.pdf".into(),

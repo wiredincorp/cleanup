@@ -40,6 +40,13 @@
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <EnableMsixTooling>false</EnableMsixTooling>
     <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
+    <!-- Compile the app and its WinUI/WinRT projections ahead of time. Otherwise
+         they are compiled on every launch before the window can appear. -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <!-- Self-contained single-file publishes default to one composite image of
+         everything, about 105 MB, which ignores the exclusion below and adds to
+         what the portable app unpacks on first launch. -->
+    <PublishReadyToRunComposite>false</PublishReadyToRunComposite>
   </PropertyGroup>
 
   <!-- Only the Windows App SDK components this app uses, instead of the
@@ -63,6 +70,12 @@
     <Content Include="..\..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\release.json" Link="release.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Precompiling the Windows SDK projection more than doubles it (25 MB to
+       56 MB), and the app uses only a small part of it. -->
+  <ItemGroup>
+    <PublishReadyToRunExclude Include="Microsoft.Windows.SDK.NET.dll" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(CleanupManifestPath)' != ''">

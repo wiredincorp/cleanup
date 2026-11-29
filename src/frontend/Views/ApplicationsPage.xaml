@@ -61,7 +61,7 @@
             </Grid.ColumnDefinitions>
             <AutoSuggestBox
                 x:Name="SearchBox"
-                MinWidth="180"
+                MinWidth="140"
                 PlaceholderText="Search apps"
                 QueryIcon="Find"
                 Text="{x:Bind ViewModel.SearchText, Mode=TwoWay}" />

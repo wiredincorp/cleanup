@@ -11,13 +11,29 @@ internal static class PerformanceAudit
     private static readonly SemaphoreSlim Gate = new(1);
     private static readonly AuditSnapshot Snapshot = new() { ProcessId = Environment.ProcessId };
 
+    /// <summary>Records how long after process start a launch step finished.</summary>
+    public static void Mark(string step)
+    {
+        if (!Enabled) return;
+        using var process = Process.GetCurrentProcess();
+        Snapshot.Steps[step] = Math.Round((DateTime.UtcNow - process.StartTime.ToUniversalTime()).TotalMilliseconds, 1);
+    }
+
     public static void WindowLoaded()
     {
         if (!Enabled) return;
         using var process = Process.GetCurrentProcess();
-        Snapshot.WindowLoadedMs = (DateTime.UtcNow - process.StartTime.ToUniversalTime()).TotalMilliseconds;
+        DateTime started = process.StartTime.ToUniversalTime();
+        Snapshot.WindowLoadedMs = (DateTime.UtcNow - started).TotalMilliseconds;
         Capture(process);
-        _ = WriteAsync();
+        Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += OnFirstFrame;
+
+        void OnFirstFrame(object? sender, object args)
+        {
+            Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= OnFirstFrame;
+            Snapshot.FirstFrameMs = (DateTime.UtcNow - started).TotalMilliseconds;
+            _ = WriteAsync();
+        }
     }
 
     public static void InventoryReady(int count, double milliseconds)
@@ -63,6 +79,8 @@ internal sealed class AuditSnapshot
 {
     public int ProcessId { get; set; }
     public double WindowLoadedMs { get; set; }
+    public double FirstFrameMs { get; set; }
+    public Dictionary<string, double> Steps { get; set; } = [];
     public int InventoryCount { get; set; }
     public double InventoryMs { get; set; }
     public double ManagedHeapMiB { get; set; }

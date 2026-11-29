@@ -41,18 +41,20 @@ public sealed partial class CorePage : Page
         try
         {
             DriveItemViewModel[] drives = await StorageService.ReadAsync();
+            if (AppClosing.Started) return;
             _drives = drives;
             DriveList.ItemsSource = drives;
             ShowTotals(StorageTotals.From(drives));
         }
         catch (Exception error)
         {
+            if (AppClosing.Started) return;
             SummaryText.Text = $"Couldn't read drives: {error.Message}";
         }
         finally
         {
             _refreshing = false;
-            RefreshButton.IsEnabled = true;
+            if (!AppClosing.Started) RefreshButton.IsEnabled = true;
         }
     }
 

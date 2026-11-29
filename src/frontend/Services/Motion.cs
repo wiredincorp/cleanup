@@ -169,6 +169,11 @@ internal static class Motion
         timer.IsRepeating = true;
         void Tick(DispatcherQueueTimer sender, object args)
         {
+            if (AppClosing.Started)
+            {
+                Stop(owner);
+                return;
+            }
             double elapsed = clock.Elapsed.TotalMilliseconds - delay.TotalMilliseconds;
             double progress = Math.Clamp(elapsed / duration.TotalMilliseconds, 0, 1);
             apply(1 - Math.Pow(1 - progress, 3)); // Ease out: quick start, gentle landing.

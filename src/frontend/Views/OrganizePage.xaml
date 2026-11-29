@@ -85,11 +85,23 @@
         </Grid>
        </DataTemplate></ListView.ItemTemplate>
       </ListView>
-      <StackPanel x:Name="TidyState" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
-       <FontIcon Glyph="&#xE73E;" FontSize="32" Foreground="{ThemeResource SystemFillColorSuccessBrush}"/>
-       <TextBlock Text="This folder is already tidy" Style="{StaticResource BodyStrongTextBlockStyle}" HorizontalAlignment="Center"/>
-       <TextBlock x:Name="TidyDetail" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="380" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-      </StackPanel>
+      <!-- Nothing to move. When files were left in place, they are listed right here with the reason. -->
+      <Grid x:Name="TidyState" Visibility="Collapsed" RowSpacing="12" Padding="16">
+       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+       <StackPanel x:Name="TidyHeader" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <FontIcon Glyph="&#xE73E;" FontSize="32" Foreground="{ThemeResource SystemFillColorSuccessBrush}"/>
+        <TextBlock Text="This folder is already tidy" Style="{StaticResource BodyStrongTextBlockStyle}" HorizontalAlignment="Center"/>
+        <TextBlock x:Name="TidyDetail" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="380" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+       </StackPanel>
+       <ListView x:Name="SkippedList" Grid.Row="1" SelectionMode="None" IsItemClickEnabled="False" AutomationProperties.Name="Files staying in place" Visibility="Collapsed">
+        <ListView.ItemTemplate><DataTemplate x:DataType="views:SkippedSummary">
+         <StackPanel Padding="0,6" Spacing="2">
+          <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+          <TextBlock Text="{x:Bind Reason}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource SystemFillColorCautionBrush}" TextWrapping="Wrap"/>
+         </StackPanel>
+        </DataTemplate></ListView.ItemTemplate>
+       </ListView>
+      </Grid>
       <ProgressRing x:Name="PreviewBusy" IsActive="False" Width="32" Height="32" HorizontalAlignment="Center" VerticalAlignment="Center"/>
      </Grid>
     </Border>

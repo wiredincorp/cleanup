@@ -50,13 +50,13 @@ internal static class IconLoader
         try
         {
             string? file = await Task.Run(() => FindExisting(path));
-            if (file is null)
+            if (file is null || AppClosing.Started)
             {
                 return null;
             }
             StorageFile storageFile = await StorageFile.GetFileFromPathAsync(file);
             using StorageItemThumbnail thumbnail = await storageFile.GetThumbnailAsync(ThumbnailMode.SingleItem, 32, ThumbnailOptions.UseCurrentScale);
-            if (thumbnail is null)
+            if (thumbnail is null || AppClosing.Started)
             {
                 return null;
             }

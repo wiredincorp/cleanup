@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using System.Diagnostics;
 using Cleanup.Services;
 using Cleanup.ViewModels;
@@ -11,11 +10,8 @@ namespace Cleanup.Views;
 public sealed partial class FoldersPage : Page
 {
     private static readonly object _gate = new();
-    private readonly Dictionary<string, FolderScan.Node> _shown = new(StringComparer.OrdinalIgnoreCase);
     private static readonly List<FolderScan.Node> _loaded = new();
     private static readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly Queue<FolderScan.Node> _ready = new();
-    private readonly ObservableCollection<FolderRowViewModel> _rows = new();
     private static readonly List<string> _log = new();
     private readonly List<FolderScan.Node> _trail = new();
     private static CancellationTokenSource? _scan;
@@ -26,23 +22,35 @@ public sealed partial class FoldersPage : Page
     private static bool _stoppedByToggle;
     private FolderScan.Column _column = FolderScan.Column.Size;
     private bool _descending = true;
-    private bool _followSort;
     private static bool _started;
     private static int _generation;
     private static long _lastProgressTick;
+    private const int PageSize = 1_000;
+    private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    private CancellationTokenSource? _query;
+    private FolderScan.Node[] _displayed = [];
+    private int _maximum = PageSize;
+    private int _renderedFolderCount = -1;
 
     public FoldersPage()
     {
         InitializeComponent();
-        FolderList.ItemsSource = _rows;
         AddHandler(PointerPressedEvent, new PointerEventHandler(OnPointerPressed), true);
         Loaded += OnLoaded;
+        Unloaded += (_, _) =>
+        {
+            _refresh.Stop();
+            _query?.Cancel();
+        };
+        _refresh.Tick += (_, _) => RefreshDuringScan();
         _page = this;
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         _page = this;
+        if (_scanning)
+            _refresh.Start();
         if (_scanning || _loaded.Count > 0)
         {
             ShowRows();
@@ -138,8 +146,12 @@ public sealed partial class FoldersPage : Page
         {
             return;
         }
-        string arguments = Directory.Exists(path) ? $"\"{path}\"" : $"/select,\"{path}\"";
-        Process.Start(new ProcessStartInfo("explorer.exe", arguments) { UseShellExecute = true });
+        // Start Explorer from the Windows folder, never from the search path.
+        var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")) { UseShellExecute = true };
+        if (Directory.Exists(path)) start.ArgumentList.Add(Path.TrimEndingDirectorySeparator(path));
+        else start.Arguments = $"/select,\"{path}\"";
+        try { Process.Start(start)?.Dispose(); }
+        catch (System.ComponentModel.Win32Exception error) { StatusText.Text = $"Couldn't open Explorer: {error.Message}"; }
     }
 
     private void OnLogClick(object sender, RoutedEventArgs e)
@@ -152,7 +164,13 @@ public sealed partial class FoldersPage : Page
         }
     }
 
-    private void OnSearchChanged(object sender, TextChangedEventArgs e) => ShowRows();
+    private void OnSearchChanged(object sender, TextChangedEventArgs e) => ShowRows(debounce: true);
+
+    private void OnShowMoreClick(object sender, RoutedEventArgs e)
+    {
+        _maximum += PageSize;
+        ShowRows(resetLimit: false);
+    }
 
     private void OnSortClick(object sender, RoutedEventArgs e)
     {
@@ -160,7 +178,6 @@ public sealed partial class FoldersPage : Page
         {
             return;
         }
-        _followSort = true;
         if (_column == column)
         {
             _descending = !_descending;
@@ -175,14 +192,11 @@ public sealed partial class FoldersPage : Page
 
     private void OnItemClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is not FolderRowViewModel row || !row.IsFolder || !_shown.TryGetValue(row.Path, out FolderScan.Node? node))
+        if (e.ClickedItem is not FolderRowViewModel { Node.IsFolder: true } row)
         {
             return;
         }
-        lock (_gate)
-        {
-            _trail.Add(node);
-        }
+        _trail.Add(row.Node);
         ShowRows();
     }
 
@@ -193,7 +207,7 @@ public sealed partial class FoldersPage : Page
             return;
         }
         _scan?.Cancel();
-        var scan = new CancellationTokenSource();
+        var scan = CancellationTokenSource.CreateLinkedTokenSource(AppClosing.Token);
         _scan = scan;
         int generation = ++_generation;
         if (reset)
@@ -207,13 +221,9 @@ public sealed partial class FoldersPage : Page
                 _log.Clear();
                 _log.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} Folder scan started");
             }
-            lock (_ready)
-            {
-                _ready.Clear();
-            }
-            _followSort = false;
-            _rows.Clear();
-            _shown.Clear();
+            _displayed = [];
+            FolderList.ItemsSource = null;
+            _renderedFolderCount = -1;
         }
         else if (_root is null)
         {
@@ -221,6 +231,8 @@ public sealed partial class FoldersPage : Page
         }
         Progress.IsIndeterminate = true;
         _scanning = true;
+        if (IsLoaded)
+            _refresh.Start();
         ScanNote.Visibility = Visibility.Visible;
         if (!_background)
         {
@@ -234,6 +246,7 @@ public sealed partial class FoldersPage : Page
         try
         {
             await Task.Run(() => ScanDrives(scan.Token, generation), scan.Token);
+            if (AppClosing.Started) return;
             Note(generation, "Scan finished");
             if (generation == _generation && _page is { } finished)
             {
@@ -244,6 +257,7 @@ public sealed partial class FoldersPage : Page
         }
         catch (OperationCanceledException)
         {
+            if (AppClosing.Started) return;
             Note(generation, "Scan cancelled");
             if (generation == _generation && _page is { } cancelled)
             {
@@ -254,6 +268,7 @@ public sealed partial class FoldersPage : Page
         }
         catch (Exception error)
         {
+            if (AppClosing.Started) return;
             Note(generation, $"Scan stopped: {error.GetType().Name}: {error.Message}");
             if (generation == _generation && _page is { } stopped)
             {
@@ -262,20 +277,24 @@ public sealed partial class FoldersPage : Page
         }
         finally
         {
-            if (generation == _generation)
+            if (generation == _generation && !AppClosing.Started)
             {
                 _scanning = false;
                 _background = false;
                 _stoppedByToggle = false;
                 if (_page is { } page)
                 {
+                    page._refresh.Stop();
                     page.Progress.IsIndeterminate = false;
                     page.ScanNote.Visibility = Visibility.Collapsed;
                     page.WriteLog();
-                    page.ShowRows();
+                    page.ShowRows(resetLimit: false);
                     page.RefreshLog();
                 }
             }
+            if (ReferenceEquals(_scan, scan))
+                _scan = null;
+            scan.Dispose();
         }
     }
 
@@ -348,87 +367,16 @@ public sealed partial class FoldersPage : Page
                 _root.Size += folder.Size;
             }
         }
-        lock (_ready)
-        {
-            _ready.Enqueue(folder);
-        }
-        Post(() => _page?.ShowOne(generation));
     }
 
-    private void ShowOne(int generation)
+    private void RefreshDuringScan()
     {
-        if (generation != _generation)
-        {
+        if (AppClosing.Started || !_scanning || _query is not null || _trail.Count != 0)
             return;
-        }
-        FolderScan.Node? folder;
-        lock (_ready)
-        {
-            if (_ready.Count == 0)
-            {
-                return;
-            }
-            folder = _ready.Dequeue();
-        }
-        bool atTop;
-        lock (_gate)
-        {
-            atTop = _trail.Count == 0;
-        }
-        if (atTop && FolderMatches(folder) && !_shown.ContainsKey(folder.FullPath))
-        {
-            var row = RowFor(folder);
-            _shown[folder.FullPath] = folder;
-            if (_followSort)
-            {
-                _rows.Insert(SortedIndex(folder), row);
-            }
-            else
-            {
-                _rows.Add(row);
-            }
-            CountText.Text = $"{_rows.Count} folders";
-            LocationText.Text = "This PC";
-        }
-        StatusText.Text = $"{folder.Name} · {Ui.Size(folder.Size)}";
-    }
-
-    private bool FolderMatches(FolderScan.Node folder) =>
-        string.IsNullOrWhiteSpace(SearchBox.Text) || folder.Name.Contains(SearchBox.Text.Trim(), StringComparison.OrdinalIgnoreCase);
-
-    private int SortedIndex(FolderScan.Node folder)
-    {
-        int lower = 0;
-        int upper = _rows.Count;
-        while (lower < upper)
-        {
-            int middle = (lower + upper) / 2;
-            FolderScan.Node existing = _shown[_rows[middle].Path];
-            if (CompareFolders(existing, folder) <= 0)
-            {
-                lower = middle + 1;
-            }
-            else
-            {
-                upper = middle;
-            }
-        }
-        return lower;
-    }
-
-    private int CompareFolders(FolderScan.Node left, FolderScan.Node right)
-    {
-        int result = _column switch
-        {
-            FolderScan.Column.Name => string.Compare(left.Name, right.Name, StringComparison.OrdinalIgnoreCase),
-            FolderScan.Column.Path => string.Compare(left.FullPath, right.FullPath, StringComparison.OrdinalIgnoreCase),
-            _ => left.Size.CompareTo(right.Size),
-        };
-        if (_descending)
-        {
-            result = -result;
-        }
-        return result == 0 ? string.Compare(left.Name, right.Name, StringComparison.OrdinalIgnoreCase) : result;
+        int available;
+        lock (_gate) available = _loaded.Count;
+        if (available != _renderedFolderCount)
+            ShowRows(resetLimit: false);
     }
 
     private static bool IsDriveRoot(string path)
@@ -440,20 +388,12 @@ public sealed partial class FoldersPage : Page
             StringComparison.OrdinalIgnoreCase);
     }
 
-    private static FolderRowViewModel RowFor(FolderScan.Node folder) => new()
-    {
-        Name = folder.Name,
-        Path = folder.FullPath,
-        SizeText = Ui.Size(folder.Size),
-        IsFolder = folder.IsFolder,
-    };
-
     private static void Post(Action action)
     {
         FoldersPage? page = _page;
         page?.DispatcherQueue.TryEnqueue(() =>
         {
-            if (ReferenceEquals(_page, page))
+            if (ReferenceEquals(_page, page) && !AppClosing.Started)
             {
                 action();
             }
@@ -477,46 +417,86 @@ public sealed partial class FoldersPage : Page
         });
     }
 
-    private void ShowRows()
+    private void ShowRows(bool resetLimit = true, bool debounce = false)
     {
-        FolderScan.Node? scope;
-        IReadOnlyList<FolderScan.Node> rows;
-        ulong shown;
-        bool nested;
-        lock (_gate)
+        if (resetLimit)
+            _maximum = PageSize;
+        _query?.Cancel();
+        if (AppClosing.Started || !IsLoaded || _root is null)
+            return;
+        var query = CancellationTokenSource.CreateLinkedTokenSource(AppClosing.Token);
+        _query = query;
+        _ = ShowRowsAsync(query, debounce);
+    }
+
+    private async Task ShowRowsAsync(CancellationTokenSource query, bool debounce)
+    {
+        try
         {
-            nested = _trail.Count > 0;
-            if (_root is null && !nested)
+            CancellationToken cancel = query.Token;
+            if (debounce)
+                await Task.Delay(100, cancel);
+
+            FolderScan.Node? scope = _trail.Count > 0 ? _trail[^1] : null;
+            string filter = SearchBox.Text.Trim();
+            FolderScan.Column column = _column;
+            bool descending = _descending;
+            int maximum = _maximum;
+            int generation = _generation;
+            FolderScan.Node[] completed = [];
+            ulong size = scope?.Size ?? 0;
+            if (scope is null)
             {
+                lock (_gate)
+                {
+                    completed = _loaded.ToArray();
+                    size = _root?.Size ?? 0;
+                }
+            }
+
+            FolderScan.SearchResult rows = await Task.Run(
+                () => FolderScan.Find(completed, scope, filter, column, descending, maximum, cancel), cancel);
+            if (cancel.IsCancellationRequested || generation != _generation || !IsLoaded)
                 return;
-            }
-            if (nested)
+
+            if (scope is null)
+                _renderedFolderCount = completed.Length;
+            if (!_displayed.SequenceEqual(rows.Nodes))
             {
-                scope = _trail[^1];
-                rows = FolderScan.Rows(scope, SearchBox.Text, _column, _descending);
-                shown = scope.Size;
+                FolderScan.Node? selected = (FolderList.SelectedItem as FolderRowViewModel)?.Node;
+                var items = Array.ConvertAll(rows.Nodes, static node => new FolderRowViewModel(node));
+                FolderList.ItemsSource = items;
+                if (selected is not null)
+                    FolderList.SelectedItem = Array.Find(items, row => ReferenceEquals(row.Node, selected));
+                _displayed = rows.Nodes;
             }
-            else
-            {
-                scope = _root;
-                rows = FolderScan.SortList(_loaded, SearchBox.Text, _column, _descending);
-                shown = _root!.Size;
-            }
+
+            LocationText.Text = scope?.FullPath ?? "This PC";
+            CountText.Text = rows.Nodes.Length < rows.Total
+                ? $"Showing {rows.Nodes.Length:N0} of {rows.Total:N0} items"
+                : $"{rows.Total:N0} {(rows.Total == 1 ? "item" : "items")}";
+            if (filter.Length == 0)
+                CountText.Text += $" \u00b7 {Ui.Size(size)}";
+            ShowMoreButton.Visibility = rows.Nodes.Length < rows.Total ? Visibility.Visible : Visibility.Collapsed;
+            BackButton.IsEnabled = scope is not null;
+            NameSort.Content = Header(FolderScan.Column.Name, "Name");
+            PathSort.Content = Header(FolderScan.Column.Path, "Path");
+            SizeSort.Content = Header(FolderScan.Column.Size, "Size");
         }
-        _rows.Clear();
-        _shown.Clear();
-        foreach (FolderScan.Node node in rows)
+        catch (OperationCanceledException) when (query.IsCancellationRequested)
         {
-            _shown[node.FullPath] = node;
-            _rows.Add(RowFor(node));
         }
-        string place = string.IsNullOrEmpty(scope?.FullPath) ? "This PC" : scope.FullPath;
-        LocationText.Text = place;
-        CountText.Text = $"{rows.Count} folders · {Ui.Size(shown)}";
-        BackButton.IsEnabled = nested;
-        NameSort.Content = Header(FolderScan.Column.Name, "Name");
-        PathSort.Content = Header(FolderScan.Column.Path, "Path");
-        SizeSort.Content = Header(FolderScan.Column.Size, "Size");
+        catch (Exception error)
+        {
+            if (!AppClosing.Started && ReferenceEquals(_query, query) && IsLoaded)
+                StatusText.Text = $"Couldn't load folder results: {error.Message}";
+        }
+        finally
+        {
+            if (ReferenceEquals(_query, query))
+                _query = null;
+            query.Dispose();
+        }
     }
 
     private string Header(FolderScan.Column column, string label) =>

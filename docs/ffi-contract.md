@@ -48,13 +48,35 @@ History and can be undone if their file identities still match. Undo, leftover r
 and History exports run on managed thread-pool threads. A single Windows API call
 cannot always be interrupted immediately.
 
-Photos and Videos use the same plan request with `"groupBy":"date"` and
-`"media":"photos"` or `"media":"videos"`. Only that kind of file is planned; other files
-are counted in `otherFiles` instead of being listed as skipped. Each operation's date
-folder comes from the date taken or recorded, returned as `captured` (`YYYY-MM-DD`),
-or from the local last-write date in `modified` when the file has none. Dates are read
-from bounded metadata only: EXIF in JPEG, TIFF-based raw, HEIF/AVIF, PNG and WebP, and
-the MP4/QuickTime movie header. Apply, undo and History are unchanged.
+Photos and Videos use `"groupBy":"date"` and a `media` value of `photos`, `videos`
+or `photosAndVideos`. Files outside the selected kinds and their companions are
+counted in `otherFiles`. Date source precedence is bounded container metadata,
+validated filename dates, then the local last-write date. Each media operation
+reports `dateSource` (`metadata`, `name` or `modified`). `captured` contains a
+known date in `YYYY-MM-DD` form, and `takenAt` contains local ISO date-time when
+the clock time is known.
+
+Media options include the `yearMonthDay` date layout and optional booleans
+`includeSubfolders`, `screenshotsFolder`, `renameByDate` and `findDuplicates`.
+Subfolder scans are limited to eight levels and 20,000 entries across the
+tree. Planned nested operations expose `relativeFolder`, and the plan and
+apply request carry `includeSubfolders` to validate the same scope. Existing
+output and linked or protected directories are excluded from traversal.
+
+A companion references its primary via `companionOf`, and the primary lists
+the complete set of `companionIds`. Send those fields back on approved moves.
+The core rejects incomplete groups before creating a batch and preflights
+every member before moving the first one. Group membership is stored in the
+journal so undo can check all remaining members for conflicts before restoring
+any. Cancellation stops between groups.
+
+Exact duplicate checks compare file sizes, samples and full SHA-256 hashes.
+The plan reports `duplicateCount` and `duplicateBytes`. Copies have
+`kind: "duplicate"` and `duplicateOf` pointing to the keeper. Approved copies
+move to `Duplicates` using the same no-overwrite and undo workflow. During
+duplicate checks, plan polling can emit
+`{"type":"progress","value":{"stage":"hashing","completed":16,"total":40,"processedBytes":1048576,"totalBytes":4194304}}`.
+Each of the `sampling` and `hashing` stages reports the items and bytes checked.
 
 Each approved file move carries the identity captured during preview (volume, file
 index, size, and last-write ticks). The core denies concurrent writes while checking

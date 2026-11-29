@@ -32,6 +32,7 @@ const ASCII: u16 = 2;
 pub enum MediaKind {
     Photos,
     Videos,
+    PhotosAndVideos,
 }
 
 impl MediaKind {
@@ -44,6 +45,9 @@ impl MediaKind {
                     && !matches!(extension, "svg" | "ico" | "psd")
             }
             MediaKind::Videos => categorize(extension) == Category::Videos,
+            MediaKind::PhotosAndVideos => {
+                MediaKind::Photos.includes(extension) || MediaKind::Videos.includes(extension)
+            }
         }
     }
 }
@@ -57,7 +61,7 @@ pub struct CaptureDate {
 }
 
 impl CaptureDate {
-    fn new(year: i64, month: u32, day: u32) -> Option<Self> {
+    pub(crate) fn new(year: i64, month: u32, day: u32) -> Option<Self> {
         ((1900..=2200).contains(&year)
             && (1..=12).contains(&month)
             && (1..=days_in_month(year, month)).contains(&day))
@@ -69,24 +73,120 @@ impl CaptureDate {
     }
 }
 
-/// When a photo was taken or a video was recorded, if the file says.
-/// `local_date` turns UTC FILETIME ticks into a local calendar date; EXIF
-/// dates are already local camera time and do not use it.
-pub fn capture_date<R: Read + Seek>(
+/// Local calendar time, with a date even when the clock time was omitted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CaptureTime {
+    pub date: CaptureDate,
+    pub time: Option<(u32, u32, u32)>,
+}
+
+impl CaptureTime {
+    pub fn iso(self) -> Option<String> {
+        let (hour, minute, second) = self.time?;
+        Some(format!(
+            "{}T{hour:02}:{minute:02}:{second:02}",
+            self.date.iso()
+        ))
+    }
+}
+
+fn clock(hour: u32, minute: u32, second: u32) -> Option<(u32, u32, u32)> {
+    (hour < 24 && minute < 60 && second < 60).then_some((hour, minute, second))
+}
+
+fn number(digits: &[u8]) -> Option<u32> {
+    (!digits.is_empty() && digits.iter().all(u8::is_ascii_digit))
+        .then(|| std::str::from_utf8(digits).ok()?.parse().ok())
+        .flatten()
+}
+
+pub fn filename_time(stem: &str, next_year: i64) -> Option<CaptureTime> {
+    let bytes = stem.as_bytes();
+    for start in 0..bytes.len() {
+        if !bytes[start].is_ascii_digit() || (start > 0 && bytes[start - 1].is_ascii_digit()) {
+            continue;
+        }
+        let tail = &bytes[start..];
+        let (month, day, end) = if tail.get(4) == Some(&b'-') && tail.get(7) == Some(&b'-') {
+            (5..7, 8..10, 10)
+        } else {
+            (4..6, 6..8, 8)
+        };
+        if tail.get(end).is_some_and(u8::is_ascii_digit) {
+            continue;
+        }
+        let Some(date) = (|| {
+            let year = i64::from(number(tail.get(..4)?)?);
+            if !(1990..=next_year).contains(&year) {
+                return None;
+            }
+            CaptureDate::new(year, number(tail.get(month)?)?, number(tail.get(day)?)?)
+        })() else {
+            continue;
+        };
+        let remaining = &tail[end..];
+        let time = remaining
+            .strip_prefix(b" at ")
+            .or_else(|| {
+                remaining
+                    .first()
+                    .filter(|byte| b" _-T".contains(byte))
+                    .map(|_| &remaining[1..])
+            })
+            .and_then(|text| filename_clock(text, bytes.starts_with(b"PXL_")));
+        return Some(CaptureTime { date, time });
+    }
+    None
+}
+
+fn filename_clock(text: &[u8], pixel: bool) -> Option<(u32, u32, u32)> {
+    if let Some(separator @ (b'.' | b'-')) = text.get(2).copied() {
+        if text.get(5) != Some(&separator) || text.get(8).is_some_and(u8::is_ascii_digit) {
+            return None;
+        }
+        return clock(
+            number(text.get(..2)?)?,
+            number(text.get(3..5)?)?,
+            number(text.get(6..8)?)?,
+        );
+    }
+    let digits = text.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    if digits != 6 && !(pixel && digits == 9) {
+        return None;
+    }
+    clock(
+        number(&text[..2])?,
+        number(&text[2..4])?,
+        number(&text[4..6])?,
+    )
+}
+
+/// Decode bounded container metadata. EXIF and AVI dates are already local.
+/// Container timestamps in UTC use the supplied FILETIME conversion.
+pub fn capture_time<R: Read + Seek>(
     file: &mut R,
     extension: &str,
-    local_date: impl Fn(u64) -> (i64, u32, u32),
-) -> Option<CaptureDate> {
+    local_time: impl Fn(u64) -> Option<CaptureTime>,
+) -> Option<CaptureTime> {
     match extension {
-        "jpg" | "jpeg" => jpeg(file),
-        "tif" | "tiff" | "dng" | "cr2" | "nef" | "arw" | "raw" => {
+        "jpg" | "jpeg" => {
+            let end = file.seek(SeekFrom::End(0)).ok()?;
+            jpeg(file, 0, end)
+        }
+        "tif" | "tiff" | "dng" | "cr2" | "nef" | "arw" | "raw" | "orf" | "rw2" | "pef" | "srw"
+        | "nrw" => {
             let end = file.seek(SeekFrom::End(0)).ok()?;
             tiff(file, 0, end)
         }
+        "cr3" => cr3(file),
+        "raf" => raf(file),
         "heic" | "heif" | "avif" => heif(file),
         "png" => png(file),
         "webp" => webp(file),
-        "mp4" | "mov" | "m4v" | "3gp" => quicktime(file, local_date),
+        "mp4" | "mov" | "m4v" | "3gp" => quicktime(file, local_time),
+        "mkv" | "webm" => matroska_ticks(file).and_then(local_time),
+        "avi" => avi(file),
+        "wmv" => asf_ticks(file).and_then(local_time),
         _ => None,
     }
 }
@@ -105,25 +205,28 @@ fn read_block<R: Read + Seek>(r: &mut R, offset: u64, len: u64) -> Option<Vec<u8
     Some(data)
 }
 
-fn exif_in(data: &[u8]) -> Option<CaptureDate> {
+fn exif_in(data: &[u8]) -> Option<CaptureTime> {
     tiff(&mut Cursor::new(data), 0, data.len() as u64)
 }
 
-fn jpeg<R: Read + Seek>(r: &mut R) -> Option<CaptureDate> {
+fn jpeg<R: Read + Seek>(r: &mut R, start: u64, end: u64) -> Option<CaptureTime> {
     let mut marker = [0u8; 4];
-    read_at(r, 0, &mut marker[..2])?;
+    read_at(r, start, &mut marker[..2])?;
     if marker[..2] != [0xFF, 0xD8] {
         return None;
     }
-    let mut at = 2u64;
+    let mut at = start + 2;
     for _ in 0..MAX_STEPS {
+        if at.checked_add(4)? > end {
+            return None;
+        }
         read_at(r, at, &mut marker)?;
         // Metadata always precedes the start of scan and the end of the image.
         if marker[0] != 0xFF || matches!(marker[1], 0xDA | 0xD9) {
             return None;
         }
         let len = u64::from(u16::from_be_bytes([marker[2], marker[3]]));
-        if len < 2 {
+        if len < 2 || at.checked_add(2 + len)? > end {
             return None;
         }
         // APP1 holds EXIF, but also XMP, so keep looking after a miss.
@@ -177,14 +280,14 @@ fn ifd<R: Read + Seek>(
     offset: u32,
     order: Order,
 ) -> Option<Vec<Entry>> {
-    let start = base + u64::from(offset);
+    let start = base.checked_add(u64::from(offset))?;
     let mut count = [0u8; 2];
-    if start + 2 > end {
+    if start.checked_add(2)? > end {
         return None;
     }
     read_at(r, start, &mut count)?;
     let len = 12 * order.u16(&count).min(MAX_STEPS as u16) as u64;
-    if start + 2 + len > end {
+    if start.checked_add(2 + len)? > end {
         return None;
     }
     let data = read_block(r, start + 2, len)?;
@@ -200,57 +303,90 @@ fn ifd<R: Read + Seek>(
     )
 }
 
-/// DateTimeOriginal, or DateTimeDigitized when that is missing, from a TIFF
-/// structure that starts at `base` and ends before `end`. The IFD0 DateTime
-/// tag records the last edit, not the capture, so it is not used.
-fn tiff<R: Read + Seek>(r: &mut R, base: u64, end: u64) -> Option<CaptureDate> {
+fn tiff_header<R: Read + Seek>(r: &mut R, base: u64, end: u64) -> Option<(Order, u32)> {
     let mut header = [0u8; 8];
-    if base + 8 > end {
+    if base.checked_add(8)? > end {
         return None;
     }
     read_at(r, base, &mut header)?;
     let order = match &header[..4] {
-        b"II*\0" => Order { big_endian: false },
-        b"MM\0*" => Order { big_endian: true },
+        b"II*\0" | b"IIRO" | b"IIRS" | b"IIU\0" => Order { big_endian: false },
+        b"MM\0*" | b"MMOR" => Order { big_endian: true },
         _ => return None,
     };
-    let exif = ifd(r, base, end, order.u32(&header[4..8]), order)?
+    Some((order, order.u32(&header[4..8])))
+}
+
+/// DateTimeOriginal or DateTimeDigitized. IFD0 DateTime records the last edit.
+fn tiff<R: Read + Seek>(r: &mut R, base: u64, end: u64) -> Option<CaptureTime> {
+    let (order, ifd0) = tiff_header(r, base, end)?;
+    let exif = ifd(r, base, end, ifd0, order)?
         .into_iter()
-        .find(|e| e.tag == EXIF_IFD_POINTER)?
+        .find(|e| e.tag == EXIF_IFD_POINTER && e.kind == 4 && e.count == 1)?
         .value;
-    let entries = ifd(r, base, end, exif, order)?;
+    exif_directory(r, base, end, exif, order)
+}
+
+fn exif_directory<R: Read + Seek>(
+    r: &mut R,
+    base: u64,
+    end: u64,
+    offset: u32,
+    order: Order,
+) -> Option<CaptureTime> {
+    let entries = ifd(r, base, end, offset, order)?;
     [DATE_TIME_ORIGINAL, DATE_TIME_DIGITIZED]
         .into_iter()
         .find_map(|tag| {
-            // "YYYY:MM:DD HH:MM:SS" plus a terminator never fits inline, so
-            // the value is an offset.
             let entry = entries
                 .iter()
                 .find(|e| e.tag == tag && e.kind == ASCII && e.count >= 20)?;
-            let at = base + u64::from(entry.value);
+            let at = base.checked_add(u64::from(entry.value))?;
             let mut text = [0u8; 19];
-            if at + 19 > end {
+            if at.checked_add(19)? > end {
                 return None;
             }
             read_at(r, at, &mut text)?;
-            exif_date(&text)
+            exif_time(&text)
         })
 }
 
-/// Parses the date part of "YYYY:MM:DD HH:MM:SS". Cameras that never had
-/// their clock set write zeros or spaces, which are rejected.
-fn exif_date(text: &[u8; 19]) -> Option<CaptureDate> {
-    let number = |range: std::ops::Range<usize>| -> Option<u32> {
-        let digits = &text[range];
-        if !digits.iter().all(u8::is_ascii_digit) {
-            return None;
-        }
-        std::str::from_utf8(digits).ok()?.parse().ok()
-    };
+fn exif_time(text: &[u8; 19]) -> Option<CaptureTime> {
     if text[4] != b':' || text[7] != b':' {
         return None;
     }
-    CaptureDate::new(i64::from(number(0..4)?), number(5..7)?, number(8..10)?)
+    let date = CaptureDate::new(
+        i64::from(number(&text[0..4])?),
+        number(&text[5..7])?,
+        number(&text[8..10])?,
+    )?;
+    let time = (|| {
+        if text[10] != b' ' || text[13] != b':' || text[16] != b':' {
+            return None;
+        }
+        clock(
+            number(&text[11..13])?,
+            number(&text[14..16])?,
+            number(&text[17..19])?,
+        )
+    })();
+    Some(CaptureTime { date, time })
+}
+
+fn raf<R: Read + Seek>(r: &mut R) -> Option<CaptureTime> {
+    let end = r.seek(SeekFrom::End(0)).ok()?;
+    let mut header = [0u8; 92];
+    read_at(r, 0, &mut header)?;
+    if &header[..16] != b"FUJIFILMCCD-RAW " {
+        return None;
+    }
+    let offset = u64::from(u32::from_be_bytes(header[84..88].try_into().ok()?));
+    let length = u64::from(u32::from_be_bytes(header[88..92].try_into().ok()?));
+    let jpeg_end = offset.checked_add(length)?;
+    if offset < header.len() as u64 || length < 2 || jpeg_end > end {
+        return None;
+    }
+    jpeg(r, offset, jpeg_end)
 }
 
 /// Content range of the first `kind` box among the ISO base media boxes
@@ -284,6 +420,28 @@ fn find_box<R: Read + Seek>(r: &mut R, from: u64, to: u64, kind: &[u8; 4]) -> Op
             return Some((content, end));
         }
         at = end;
+    }
+    None
+}
+
+/// Canon CR3 holds a standalone EXIF directory in moov/uuid/CMT2.
+fn cr3<R: Read + Seek>(r: &mut R) -> Option<CaptureTime> {
+    const CANON_UUID: [u8; 16] =
+        *b"\x85\xc0\xb6\x87\x82\x0f\x11\xe0\x81\x11\xf4\xce\x46\x2b\x6a\x48";
+    let end = r.seek(SeekFrom::End(0)).ok()?;
+    let (mut at, end) = find_box(r, 0, end, b"moov")?;
+    for _ in 0..MAX_STEPS {
+        let (start, stop) = find_box(r, at, end, b"uuid")?;
+        if stop - start >= 16 {
+            let mut uuid = [0; 16];
+            read_at(r, start, &mut uuid)?;
+            if uuid == CANON_UUID {
+                let (base, end) = find_box(r, start + 16, stop, b"CMT2")?;
+                let (order, offset) = tiff_header(r, base, end)?;
+                return exif_directory(r, base, end, offset, order);
+            }
+        }
+        at = stop;
     }
     None
 }
@@ -324,7 +482,7 @@ fn child_box<'a>(data: &'a [u8], from: usize, kind: &[u8; 4]) -> Option<(&'a [u8
     Some((data.get(start as usize..end as usize)?, end as usize))
 }
 
-fn heif<R: Read + Seek>(r: &mut R) -> Option<CaptureDate> {
+fn heif<R: Read + Seek>(r: &mut R) -> Option<CaptureTime> {
     let len = r.seek(SeekFrom::End(0)).ok()?;
     let (start, end) = find_box(r, 0, len, b"meta")?;
     // `meta` is a full box: a version and flags precede its children.
@@ -402,7 +560,7 @@ fn item_location(iloc: &[u8], item: u32) -> Option<(u64, u64)> {
     None
 }
 
-fn png<R: Read + Seek>(r: &mut R) -> Option<CaptureDate> {
+fn png<R: Read + Seek>(r: &mut R) -> Option<CaptureTime> {
     let mut signature = [0u8; 8];
     read_at(r, 0, &mut signature)?;
     if &signature != b"\x89PNG\r\n\x1a\n" {
@@ -424,7 +582,7 @@ fn png<R: Read + Seek>(r: &mut R) -> Option<CaptureDate> {
     None
 }
 
-fn webp<R: Read + Seek>(r: &mut R) -> Option<CaptureDate> {
+fn webp<R: Read + Seek>(r: &mut R) -> Option<CaptureTime> {
     let mut header = [0u8; 12];
     read_at(r, 0, &mut header)?;
     if &header[0..4] != b"RIFF" || &header[8..12] != b"WEBP" {
@@ -455,8 +613,8 @@ fn webp<R: Read + Seek>(r: &mut R) -> Option<CaptureDate> {
 /// which is 1904, or Unix time 0; both are rejected.
 fn quicktime<R: Read + Seek>(
     r: &mut R,
-    local_date: impl Fn(u64) -> (i64, u32, u32),
-) -> Option<CaptureDate> {
+    local_time: impl Fn(u64) -> Option<CaptureTime>,
+) -> Option<CaptureTime> {
     let len = r.seek(SeekFrom::End(0)).ok()?;
     let (moov, moov_end) = find_box(r, 0, len, b"moov")?;
     let (mvhd, mvhd_end) = find_box(r, moov, moov_end, b"mvhd")?;
@@ -477,21 +635,199 @@ fn quicktime<R: Read + Seek>(
         return None;
     }
     let ticks = unix.checked_add(11_644_473_600)?.checked_mul(10_000_000)?;
-    let (year, month, day) = local_date(ticks);
-    CaptureDate::new(year, month, day)
+    local_time(ticks)
+}
+
+fn ebml_field<R: Read + Seek>(r: &mut R, at: &mut u64, end: u64, id: bool) -> Option<(u64, bool)> {
+    let mut bytes = [0u8; 8];
+    if *at >= end {
+        return None;
+    }
+    read_at(r, *at, &mut bytes[..1])?;
+    let width = bytes[0].leading_zeros() as usize + 1;
+    if width > if id { 4 } else { 8 } || width as u64 > end - *at {
+        return None;
+    }
+    if width > 1 {
+        read_at(r, *at + 1, &mut bytes[1..width])?;
+    }
+    *at += width as u64;
+    let marker = 0x80 >> (width - 1);
+    let unknown = !id
+        && bytes[0] & (marker - 1) == marker - 1
+        && bytes[1..width].iter().all(|&byte| byte == 0xff);
+    if !id {
+        bytes[0] &= marker - 1;
+    }
+    let value = bytes[..width]
+        .iter()
+        .fold(0u64, |value, byte| (value << 8) | u64::from(*byte));
+    Some((value, unknown))
+}
+
+fn ebml_element<R: Read + Seek>(
+    r: &mut R,
+    mut at: u64,
+    end: u64,
+    wanted: u64,
+) -> Option<(u64, u64)> {
+    const SEGMENT: u64 = 0x1853_8067;
+    for _ in 0..MAX_STEPS {
+        let (id, _) = ebml_field(r, &mut at, end, true)?;
+        let (size, unknown) = ebml_field(r, &mut at, end, false)?;
+        let stop = if unknown && id == SEGMENT {
+            end
+        } else if unknown {
+            return None;
+        } else {
+            at.checked_add(size).filter(|stop| *stop <= end)?
+        };
+        if id == wanted {
+            return Some((at, stop));
+        }
+        at = stop;
+    }
+    None
+}
+
+fn matroska_ticks<R: Read + Seek>(r: &mut R) -> Option<u64> {
+    let end = r.seek(SeekFrom::End(0)).ok()?;
+    let mut signature = [0; 4];
+    read_at(r, 0, &mut signature)?;
+    if signature != [0x1a, 0x45, 0xdf, 0xa3] {
+        return None;
+    }
+    let (start, end) = ebml_element(r, 0, end, 0x1853_8067)?;
+    let (start, end) = ebml_element(r, start, end, 0x1549_a966)?;
+    let (start, end) = ebml_element(r, start, end, 0x4461)?;
+    if end - start != 8 {
+        return None;
+    }
+    let mut date = [0; 8];
+    read_at(r, start, &mut date)?;
+    // DateUTC is signed nanoseconds since 2001-01-01T00:00:00Z.
+    const MATROSKA_EPOCH_TICKS: u64 = 126_227_808_000_000_000;
+    MATROSKA_EPOCH_TICKS.checked_add_signed(i64::from_be_bytes(date).div_euclid(100))
+}
+
+fn riff_chunk<R: Read + Seek>(
+    r: &mut R,
+    mut at: u64,
+    end: u64,
+    tag: &[u8; 4],
+    list: Option<&[u8; 4]>,
+) -> Option<(u64, u64)> {
+    for _ in 0..MAX_STEPS {
+        if at.checked_add(8)? > end {
+            return None;
+        }
+        let mut header = [0; 8];
+        read_at(r, at, &mut header)?;
+        let len = u64::from(u32::from_le_bytes(header[4..].try_into().ok()?));
+        let start = at + 8;
+        let stop = start.checked_add(len).filter(|stop| *stop <= end)?;
+        if &header[..4] == tag {
+            if let Some(list) = list {
+                let mut kind = [0; 4];
+                if len >= 4 {
+                    read_at(r, start, &mut kind)?;
+                    if &kind == list {
+                        return Some((start + 4, stop));
+                    }
+                }
+            } else {
+                return Some((start, stop));
+            }
+        }
+        at = stop.checked_add(len & 1)?;
+    }
+    None
+}
+
+fn avi<R: Read + Seek>(r: &mut R) -> Option<CaptureTime> {
+    let end = r.seek(SeekFrom::End(0)).ok()?;
+    let (start, end) = riff_chunk(r, 0, end, b"RIFF", Some(b"AVI "))?;
+    let date = [b"hdrl", b"INFO"].iter().find_map(|list| {
+        let (start, end) = riff_chunk(r, start, end, b"LIST", Some(list))?;
+        let (start, end) = riff_chunk(r, start, end, b"IDIT", None)?;
+        (end - start <= 64)
+            .then(|| read_block(r, start, end - start))
+            .flatten()
+    })?;
+    let text = std::str::from_utf8(&date)
+        .ok()?
+        .trim_end_matches(['\0', '\r', '\n', ' ']);
+    // AVI IDIT uses the asctime layout, including space-padded single digit days.
+    let parts: Vec<_> = text.split_ascii_whitespace().collect();
+    let [_, month, day, time, year] = parts.as_slice() else {
+        return None;
+    };
+    let month = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ]
+    .iter()
+    .position(|name| name.eq_ignore_ascii_case(month))?;
+    let date = CaptureDate::new(year.parse().ok()?, month as u32 + 1, day.parse().ok()?)?;
+    let (hour, rest) = time.split_once(':')?;
+    let (minute, second) = rest.split_once(':')?;
+    let time = clock(
+        hour.parse().ok()?,
+        minute.parse().ok()?,
+        second.parse().ok()?,
+    );
+    Some(CaptureTime { date, time })
+}
+
+fn asf_ticks<R: Read + Seek>(r: &mut R) -> Option<u64> {
+    const HEADER: [u8; 16] = *b"\x30\x26\xb2\x75\x8e\x66\xcf\x11\xa6\xd9\x00\xaa\x00\x62\xce\x6c";
+    const FILE_PROPERTIES: [u8; 16] =
+        *b"\xa1\xdc\xab\x8c\x47\xa9\xcf\x11\x8e\xe4\x00\xc0\x0c\x20\x53\x65";
+    let end = r.seek(SeekFrom::End(0)).ok()?;
+    let mut header = [0; 30];
+    read_at(r, 0, &mut header)?;
+    if header[..16] != HEADER {
+        return None;
+    }
+    let end = u64::from_le_bytes(header[16..24].try_into().ok()?).min(end);
+    let count = u32::from_le_bytes(header[24..28].try_into().ok()?);
+    let mut at = 30u64;
+    for _ in 0..count.min(MAX_STEPS as u32) {
+        if at.checked_add(24)? > end {
+            return None;
+        }
+        let mut object = [0; 24];
+        read_at(r, at, &mut object)?;
+        let len = u64::from_le_bytes(object[16..].try_into().ok()?);
+        let stop = at.checked_add(len).filter(|stop| *stop <= end)?;
+        if len < 24 {
+            return None;
+        }
+        if object[..16] == FILE_PROPERTIES && len >= 56 {
+            let mut ticks = [0; 8];
+            read_at(r, at + 48, &mut ticks)?;
+            return Some(u64::from_le_bytes(ticks));
+        }
+        at = stop;
+    }
+    None
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
 
-    fn utc_date(ticks: u64) -> (i64, u32, u32) {
+    fn utc_time(ticks: u64) -> Option<CaptureTime> {
         let seconds = ticks as i64 / 10_000_000 - 11_644_473_600;
-        cleanup_core::time::civil_from_days(seconds.div_euclid(86_400))
+        let (year, month, day) = cleanup_core::time::civil_from_days(seconds.div_euclid(86_400));
+        let clock = seconds.rem_euclid(86_400) as u32;
+        Some(CaptureTime {
+            date: CaptureDate::new(year, month, day)?,
+            time: Some((clock / 3600, clock / 60 % 60, clock % 60)),
+        })
     }
 
     fn date(bytes: &[u8], extension: &str) -> Option<CaptureDate> {
-        capture_date(&mut Cursor::new(bytes), extension, utc_date)
+        capture_time(&mut Cursor::new(bytes), extension, utc_time).map(|taken| taken.date)
     }
 
     fn put16(out: &mut Vec<u8>, big: bool, value: u16) {
@@ -711,6 +1047,110 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn filename_dates_cover_phone_exports_and_screenshots() {
+        for (stem, time) in [
+            ("IMG_20231014_132205", Some((13, 22, 5))),
+            ("VID_20231014_132205", Some((13, 22, 5))),
+            ("PXL_20231014_132205123", Some((13, 22, 5))),
+            ("20231014_132205", Some((13, 22, 5))),
+            ("IMG-20231014-WA0001", None),
+            ("Screenshot 2023-10-14 132205", Some((13, 22, 5))),
+            ("Screenshot_20231014-132205", Some((13, 22, 5))),
+            ("Screenshot 2023-10-14 at 13.22.05", Some((13, 22, 5))),
+            ("signal-2023-10-14-132205", Some((13, 22, 5))),
+            ("PHOTO-2023-10-14-13-22-05", Some((13, 22, 5))),
+            ("旅行-2023-10-14", None),
+            ("IMG_20231014_252205", None),
+        ] {
+            let parsed = filename_time(stem, 2027).unwrap();
+            assert_eq!(Some(parsed.date), expected(2023, 10, 14), "{stem}");
+            assert_eq!(parsed.time, time, "{stem}");
+        }
+        for stem in [
+            "IMG_20231014132205",
+            "120231014",
+            "IMG_20230229",
+            "IMG_2028-01-01",
+        ] {
+            assert_eq!(filename_time(stem, 2027), None, "{stem}");
+        }
+    }
+
+    fn additional_formats() -> Vec<(&'static str, Vec<u8>)> {
+        let tiff = exif(false, DATE_TIME_ORIGINAL, "2019:07:15 12:00:00");
+        let mut orf = tiff.clone();
+        orf[..4].copy_from_slice(b"IIRO");
+        let mut rw2 = tiff.clone();
+        rw2[..4].copy_from_slice(b"IIU\0");
+        let mut cmt2 = b"II*\0\x08\0\0\0".to_vec();
+        cmt2.extend(&tiff[26..]);
+        cmt2[18..22].copy_from_slice(&26u32.to_le_bytes());
+        let mut canon =
+            b"\x85\xc0\xb6\x87\x82\x0f\x11\xe0\x81\x11\xf4\xce\x46\x2b\x6a\x48".to_vec();
+        canon.extend(iso_box(b"CMT2", &cmt2));
+        let cr3 = iso_box(b"moov", &iso_box(b"uuid", &canon));
+        let jpeg = jpeg_with(&tiff);
+        let mut raf = vec![0; 92];
+        raf[..16].copy_from_slice(b"FUJIFILMCCD-RAW ");
+        raf[84..88].copy_from_slice(&92u32.to_be_bytes());
+        raf[88..92].copy_from_slice(&(jpeg.len() as u32).to_be_bytes());
+        raf.extend(jpeg);
+
+        let unix = 1_563_192_000i64;
+        let mut mkv =
+            b"\x1a\x45\xdf\xa3\x80\x18\x53\x80\x67\xff\x15\x49\xa9\x66\x8b\x44\x61\x88".to_vec();
+        mkv.extend(((unix - 978_307_200) * 1_000_000_000).to_be_bytes());
+        let riff = |kind: &[u8; 4], data: &[u8]| {
+            let mut chunk = kind.to_vec();
+            chunk.extend((data.len() as u32).to_le_bytes());
+            chunk.extend(data);
+            if data.len() % 2 != 0 {
+                chunk.push(0);
+            }
+            chunk
+        };
+        let idit = riff(b"IDIT", b"Mon Jul 15 12:00:00 2019\n\0");
+        let hdr = riff(b"LIST", &[b"hdrl".as_slice(), &idit].concat());
+        let avi = riff(b"RIFF", &[b"AVI ".as_slice(), &hdr].concat());
+        let mut wmv = vec![0; 134];
+        wmv[..16]
+            .copy_from_slice(b"\x30\x26\xb2\x75\x8e\x66\xcf\x11\xa6\xd9\x00\xaa\x00\x62\xce\x6c");
+        wmv[16..24].copy_from_slice(&134u64.to_le_bytes());
+        wmv[24..28].copy_from_slice(&1u32.to_le_bytes());
+        wmv[30..46]
+            .copy_from_slice(b"\xa1\xdc\xab\x8c\x47\xa9\xcf\x11\x8e\xe4\x00\xc0\x0c\x20\x53\x65");
+        wmv[46..54].copy_from_slice(&104u64.to_le_bytes());
+        wmv[78..86].copy_from_slice(&((unix as u64 + 11_644_473_600) * 10_000_000).to_le_bytes());
+        vec![
+            ("orf", orf),
+            ("rw2", rw2),
+            ("pef", tiff),
+            ("cr3", cr3),
+            ("raf", raf),
+            ("mkv", mkv.clone()),
+            ("webm", mkv),
+            ("avi", avi),
+            ("wmv", wmv),
+        ]
+    }
+
+    #[test]
+    fn additional_photo_and_video_containers_retain_capture_time() {
+        for (ext, bytes) in additional_formats() {
+            assert!(MediaKind::PhotosAndVideos.includes(ext));
+            let capture = capture_time(&mut Cursor::new(bytes), ext, utc_time)
+                .unwrap_or_else(|| panic!("{ext}"));
+            assert_eq!(
+                capture.iso().as_deref(),
+                Some("2019-07-15T12:00:00"),
+                "{ext}"
+            );
+        }
+        assert!(MediaKind::Videos.includes("mts") && MediaKind::Videos.includes("m2ts"));
+        assert!(MediaKind::Photos.includes("srw") && MediaKind::Photos.includes("nrw"));
+    }
+
+    #[test]
     fn other_types_and_mismatched_contents_have_no_capture_date() {
         let tiff = exif(false, DATE_TIME_ORIGINAL, "2019:07:15 10:30:00");
         assert_eq!(date(&jpeg_with(&tiff), "mkv"), None);
@@ -725,7 +1165,7 @@ pub(crate) mod tests {
     #[test]
     fn damaged_files_never_panic() {
         let tiff = exif(true, DATE_TIME_ORIGINAL, "2019:07:15 10:30:00");
-        let samples = [
+        let mut samples = vec![
             ("jpg", jpeg_with(&tiff)),
             ("tif", tiff.clone()),
             ("heic", heif_with(&tiff)),
@@ -733,6 +1173,7 @@ pub(crate) mod tests {
             ("webp", webp_with(&tiff)),
             ("mp4", mp4_with(1_563_192_000, 1)),
         ];
+        samples.extend(additional_formats());
         let mut seed = 0x2545_F491_4F6C_DD1Du64;
         for (extension, sample) in &samples {
             for len in 0..sample.len() {

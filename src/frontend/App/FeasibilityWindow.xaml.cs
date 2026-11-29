@@ -144,6 +144,7 @@ public sealed partial class FeasibilityWindow : Window
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = Root.XamlRoot,
+            RequestedTheme = Root.ActualTheme,
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary)
         {

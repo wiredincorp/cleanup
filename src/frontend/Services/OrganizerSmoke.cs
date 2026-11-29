@@ -1,4 +1,5 @@
 using Cleanup.Interop;
+using Cleanup.Views;
 using System.Text.Json.Nodes;
 namespace Cleanup.Services;
 
@@ -42,6 +43,57 @@ internal static class OrganizerSmoke
             throw new IOException("Photo sorting did not restore the fixture.");
         Directory.Delete(root, recursive: true);
         return new JsonObject { ["moved"] = applied.Moved, ["restored"] = undone.Restored, ["captured"] = plan.Operations[0].Captured };
+    }
+
+    internal static async Task<JsonObject> RunNestedMediaAsync(string fixtureDirectory, MediaSortView view)
+    {
+        bool videos = view.Media == "videos";
+        string root = Path.Combine(Path.GetFullPath(fixtureDirectory), $"{view.Media}-{Guid.NewGuid():N}");
+        string relativeFolder = Path.Combine("DCIM", "100APPLE");
+        string nested = Path.Combine(root, relativeFolder);
+        Directory.CreateDirectory(nested);
+        var files = videos
+            ? new Dictionary<string, byte[]>
+            {
+                ["VID_20231014_132205.MTS"] = "video"u8.ToArray(),
+                ["VID_20231014_132205 - Copy.MTS"] = "video"u8.ToArray(),
+            }
+            : new Dictionary<string, byte[]>
+            {
+                ["IMG_20231014_132205.JPG"] = JpegTakenOn("2021:06:15 10:00:00"),
+                ["IMG_20231014_132205.MOV"] = "motion"u8.ToArray(),
+                ["IMG_20231014_132205.JPG.xmp"] = "edits"u8.ToArray(),
+            };
+        foreach ((string name, byte[] content) in files)
+            await File.WriteAllBytesAsync(Path.Combine(nested, name), content);
+        await File.WriteAllTextAsync(Path.Combine(nested, "other.txt"), "unselected");
+
+        OrganizePlan plan = await view.PreviewFixtureAsync(root, videos ? 2 : 1);
+        if (!plan.IncludeSubfolders || plan.Operations.Length != files.Count || plan.OtherFiles != 1
+            || plan.Operations.Any(operation => operation.RelativeFolder != relativeFolder)
+            || (videos
+                ? plan.DuplicateCount != 1 || !plan.Operations.Any(operation => operation.DestinationFolder == "Duplicates")
+                : plan.Operations[0].CompanionIds is not { Length: 2 } || plan.Operations[0].Captured != "2021-06-15"))
+        {
+            throw new IOException($"Unexpected nested {view.Media} preview.");
+        }
+
+        OrganizeApplyResult applied = await Features.ApplyAsync(plan, plan.Operations, $"Release smoke nested {view.Media}");
+        if (applied.Moved != files.Count || applied.Failed != 0 || !Directory.Exists(nested)
+            || plan.Operations.Any(operation => File.Exists(operation.Source) || !File.Exists(operation.Destination)))
+        {
+            throw new IOException($"The nested {view.Media} fixture did not move as reviewed.");
+        }
+        UndoResult undone = await Features.UndoAsync(applied.BatchId);
+        if (undone.Restored != files.Count || undone.Conflicts.Length != 0)
+            throw new IOException($"The nested {view.Media} fixture did not undo.");
+        foreach ((string name, byte[] content) in files)
+            if (!(await File.ReadAllBytesAsync(Path.Combine(nested, name))).AsSpan().SequenceEqual(content))
+                throw new IOException($"A restored {view.Media} file changed.");
+        if (await File.ReadAllTextAsync(Path.Combine(nested, "other.txt")) != "unselected")
+            throw new IOException("An unrelated file changed.");
+        Directory.Delete(root, recursive: true);
+        return new JsonObject { ["moved"] = applied.Moved, ["restored"] = undone.Restored, ["duplicates"] = plan.DuplicateCount };
     }
 
     /// <summary>A JPEG holding only an EXIF DateTimeOriginal. Sorting never reads image data.</summary>

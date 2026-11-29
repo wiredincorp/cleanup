@@ -21,7 +21,7 @@ internal sealed record InventoryScanResult(IReadOnlyList<AppRecord> Records, str
 /// </summary>
 internal static unsafe class NativeCore
 {
-    internal static Task<string> RunFeatureAsync(byte[] request, nint function, CancellationToken cancellation)
+    internal static Task<string> RunFeatureAsync(byte[] request, nint function, CancellationToken cancellation, Action<JsonElement>? onProgress = null)
     {
         OperationHandle handle = Start(request, (delegate*<byte*, nuint, out OperationHandle, NativeBuffer*, int>)function);
         return Task.Run(() =>
@@ -29,8 +29,12 @@ internal static unsafe class NativeCore
             string? result = null;
             Pump(handle, cancellation, message =>
             {
-                if (message.GetProperty("type").GetString() == "result") result = message.GetProperty("value").GetRawText();
-                else ThrowOperationError(message);
+                switch (message.GetProperty("type").GetString())
+                {
+                    case "result": result = message.GetProperty("value").GetRawText(); break;
+                    case "progress": onProgress?.Invoke(message.GetProperty("value")); break;
+                    default: ThrowOperationError(message); break;
+                }
             });
             return result ?? throw new NativeCoreException("noResult", "The operation produced no result.", NativeStatus.Failed);
         });
@@ -122,6 +126,7 @@ internal static unsafe class NativeCore
         Action<string>? onStage,
         CancellationToken cancellationToken)
     {
+        Services.AppEnvironment.EnsureChangesAllowed();
         byte[] request = JsonSerializer.SerializeToUtf8Bytes(
             new UninstallRequest(appId, allowElevation, ownerWindow),
             CoreJsonContext.Default.UninstallRequest);
