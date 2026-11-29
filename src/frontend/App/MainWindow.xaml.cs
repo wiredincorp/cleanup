@@ -1,4 +1,5 @@
 using System.Numerics;
+using Cleanup.Controls;
 using Cleanup.Services;
 using Cleanup.Views;
 using Microsoft.UI;
@@ -21,6 +22,7 @@ public sealed partial class MainWindow : Window
     private readonly AccessibilitySettings _accessibility = new();
     private BackdropKind? _appliedBackdrop;
     private bool _appliedTint;
+    private AppSelectionPanel? _selectionPanel;
 
     // The page fading out for the navigation in progress, and a counter so that the newest request wins.
     private UIElement? _leaving;
@@ -29,6 +31,8 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        PerformanceAudit.Mark("windowXaml");
+        if (AppEnvironment.IsTestCopy) TitleText.Text = "cleanup (test copy)";
         if (App.IsAdministrator)
         {
             AdminButton.Visibility = Visibility.Collapsed;
@@ -45,8 +49,15 @@ public sealed partial class MainWindow : Window
         }
         CenterOnScreen();
 
+        PerformanceAudit.Mark("windowFrame");
         ApplyAppearance();
-        RootGrid.Loaded += (_, _) => { UpdateCaptionInset(); PerformanceAudit.WindowLoaded(); };
+        PerformanceAudit.Mark("appearance");
+        RootGrid.Loaded += (_, _) =>
+        {
+            UpdateCaptionInset();
+            RootGrid.XamlRoot.Changed += (_, _) => UpdateCaptionInset();
+            PerformanceAudit.WindowLoaded();
+        };
         AppWindow.Changed += (_, _) => UpdateCaptionInset();
         SettingsService.Changed += ApplyAppearance;
         AccentService.WatchSystemChanges(DispatcherQueue, ApplyAppearance);
@@ -54,6 +65,7 @@ public sealed partial class MainWindow : Window
             TitleText.Opacity = args.WindowActivationState == WindowActivationState.Deactivated ? 0.55 : 1;
         Closed += (_, _) =>
         {
+            AppClosing.Begin();
             SettingsService.Changed -= ApplyAppearance;
             if (ContentFrame.Content is SettingsPage settings) settings.FlushTint();
         };
@@ -142,7 +154,6 @@ public sealed partial class MainWindow : Window
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = RootGrid.XamlRoot,
             RequestedTheme = RootGrid.ActualTheme,
-            Style = (Style)Application.Current.Resources["DefaultContentDialogStyle"],
         };
         if (dialog.Content is StackPanel panel && panel.Children.OfType<CheckBox>().FirstOrDefault() is CheckBox always)
         {
@@ -159,19 +170,43 @@ public sealed partial class MainWindow : Window
     {
         if (SystemBackdrop is TintedAcrylicBackdrop acrylic) acrylic.Update(SettingsService.Current, PrefersDark());
     }
-    private void UpdateCaptionInset() => AppTitleBar.Padding = new Thickness(12, 0, AppWindow.TitleBar.RightInset / (RootGrid.XamlRoot?.RasterizationScale ?? 1), 0);
+    // Three 46 px caption buttons. RightInset can read 0 before Windows has laid the
+    // buttons out, which put the title actions underneath minimize, maximize and close.
+    private const double CaptionButtonsWidth = 3 * 46;
 
-    private async void OnRemoveSelection(object sender, EventArgs e)
+    private void UpdateCaptionInset()
+    {
+        double scale = RootGrid.XamlRoot?.RasterizationScale ?? 1;
+        double inset = Math.Max(AppWindow.TitleBar.RightInset / scale, CaptionButtonsWidth);
+        AppTitleBar.Padding = new Thickness(12, 0, inset + 4, 0);
+    }
+
+    private async void OnRemoveSelection(object? sender, EventArgs e)
     {
         if (ContentFrame.Content is ApplicationsPage page) await page.RemoveSelectionAsync();
     }
 
-    private void OnClearSelection(object sender, EventArgs e)
+    private void OnClearSelection(object? sender, EventArgs e)
     {
         if (ContentFrame.Content is ApplicationsPage page) page.ClearSelection();
     }
 
-    private void OnSelectionSlotSizeChanged(object sender, SizeChangedEventArgs e) => SelectionPanel.MaxHeight = Math.Max(0, e.NewSize.Height);
+    private void OnSelectionSlotSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_selectionPanel is { } panel) panel.MaxHeight = Math.Max(0, e.NewSize.Height);
+    }
+
+    private void ShowSelectionPanel(bool show)
+    {
+        if (show && _selectionPanel is null)
+        {
+            _selectionPanel = new AppSelectionPanel { VerticalAlignment = VerticalAlignment.Bottom, MaxHeight = SelectionSlot.ActualHeight };
+            _selectionPanel.RemoveRequested += OnRemoveSelection;
+            _selectionPanel.ClearRequested += OnClearSelection;
+            SelectionSlot.Children.Add(_selectionPanel);
+        }
+        if (_selectionPanel is { } panel) panel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void OnNavigationSelectionChanged(object sender, SelectionChangedEventArgs args)
     {
@@ -216,7 +251,7 @@ public sealed partial class MainWindow : Window
         AdminButton.Visibility = credits || App.IsAdministrator ? Visibility.Collapsed : Visibility.Visible;
         Grid.SetColumn(ContentFrame, credits ? 0 : 1);
         Grid.SetColumnSpan(ContentFrame, credits ? 2 : 1);
-        SelectionPanel.Visibility = page == typeof(ApplicationsPage) ? Visibility.Visible : Visibility.Collapsed;
+        ShowSelectionPanel(page == typeof(ApplicationsPage));
 
         int navigation = ++_navigation;
         if (ContentFrame.CurrentSourcePageType != page)

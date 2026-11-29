@@ -11,5 +11,6 @@ try {
     if (-not (Test-Path -LiteralPath $report)) { throw 'Normal-window smoke test did not produce a report. Close any existing Cleanup instance before running this check.' }
     $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
     if (-not $result.passed -or -not $result.normalMainWindow -or $result.abiVersion -ne 3 -or $result.navigationCycles -ne 10 -or $result.organizer.restored -ne 1 -or $result.photos.restored -ne 1 -or $result.photos.captured -ne '2021-06-15') { throw "Normal-window smoke failed: $($result.error)" }
-    Write-Output "Normal-window navigation, production organizer and photo sorting passed. Samples: $report"
+    if ($result.'nested-photos'.restored -ne 3 -or $result.'nested-videos'.restored -ne 2 -or $result.'nested-videos'.duplicates -ne 1) { throw "Nested media, companion, or duplicate smoke failed: $report" }
+    Write-Output "Normal-window navigation, organizer, Photos, Videos, subfolders, companions, and duplicate checks passed. Samples: $report"
 } finally { $process.Dispose() }

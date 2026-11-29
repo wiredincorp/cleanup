@@ -6,6 +6,7 @@ namespace Cleanup.Views;
 public static class Ui
 {
     public static Visibility Visible(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
+    public static Visibility HasText(string? value) => Visible(!string.IsNullOrEmpty(value));
 
     public static Visibility Collapsed(bool value) => value ? Visibility.Collapsed : Visibility.Visible;
 
@@ -19,8 +20,4 @@ public static class Ui
         renamed ? $"Name taken; would be saved as \"{Path.GetFileName(destination)}\"" : "";
 
     public static string Size(ulong bytes) => ViewModels.AppItemViewModel.FormatSize(bytes) ?? "0 B";
-
-    /// <summary>Which date decided a photo or video's folder.</summary>
-    public static string CaptureNote(string? captured, string modified) =>
-        string.IsNullOrEmpty(captured) ? $"No date taken. Last changed {modified}" : $"Taken {captured}";
 }

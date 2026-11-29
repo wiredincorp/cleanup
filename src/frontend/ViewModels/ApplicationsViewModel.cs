@@ -294,7 +294,8 @@ public sealed partial class ApplicationsViewModel : ObservableObject
         string? selectedId = Selected?.Record.Id;
         try
         {
-            InventoryScanResult scan = await NativeCore.ScanInventoryAsync(null, CancellationToken.None);
+            InventoryScanResult scan = await NativeCore.ScanInventoryAsync(null, AppClosing.Token);
+            if (AppClosing.Started) return;
             _all.Clear();
             _all.AddRange(scan.Records.Select(r => new AppItemViewModel(r)));
             HasLoaded = true;
@@ -311,11 +312,12 @@ public sealed partial class ApplicationsViewModel : ObservableObject
         }
         catch (Exception e)
         {
+            if (AppClosing.Started) return;
             ShowMessage(InfoBarSeverity.Error, "Couldn't list installed apps", e.Message);
         }
         finally
         {
-            IsLoading = false;
+            if (!AppClosing.Started) IsLoading = false;
         }
     }
 
@@ -506,7 +508,7 @@ public sealed partial class ApplicationsViewModel : ObservableObject
         try
         {
             IReadOnlyList<GameEntry> games = await GameLibrary.ScanAsync(installed, folders);
-            if (scan != _gameScan) return;
+            if (scan != _gameScan || AppClosing.Started) return;
             _all.RemoveAll(item => item.IsGame);
             _all.AddRange(games.Select(game => new AppItemViewModel(game.Record, game.Launch)));
             foreach (AppItemViewModel item in _all) item.UpdateDriveName(_driveNames);
@@ -515,6 +517,7 @@ public sealed partial class ApplicationsViewModel : ObservableObject
         }
         catch (Exception error)
         {
+            if (AppClosing.Started) return;
             ShowMessage(InfoBarSeverity.Warning, "Couldn't find games", error.Message);
         }
     }
@@ -528,7 +531,7 @@ public sealed partial class ApplicationsViewModel : ObservableObject
     {
         _sizesUi ??= DispatcherQueue.GetForCurrentThread();
         _sizeScan?.Cancel();
-        _sizeScan = new CancellationTokenSource();
+        _sizeScan = CancellationTokenSource.CreateLinkedTokenSource(AppClosing.Token);
         CancellationToken token = _sizeScan.Token;
         DispatcherQueue? queue = _sizesUi;
         AppItemViewModel[] pending = _all.Where(item => item.ShownBytes is null).ToArray();
@@ -580,7 +583,7 @@ public sealed partial class ApplicationsViewModel : ObservableObject
     {
         int resort = ++_sizeResort;
         await Task.Delay(400);
-        if (resort == _sizeResort && (SortIndex == 2 || (SortIndex == 6 && _recentBySize)))
+        if (!AppClosing.Started && resort == _sizeResort && (SortIndex == 2 || (SortIndex == 6 && _recentBySize)))
         {
             ApplyView();
         }
@@ -601,7 +604,7 @@ public sealed partial class ApplicationsViewModel : ObservableObject
         try
         {
             DriveItemViewModel[] drives = await StorageService.ReadAsync();
-            if (scan != _driveScan) return;
+            if (scan != _driveScan || AppClosing.Started) return;
             _driveNames = drives.ToDictionary(drive => drive.Letter, drive =>
                 string.IsNullOrWhiteSpace(drive.Label) ? drive.Letter : $"{drive.Label} ({drive.Letter})", StringComparer.OrdinalIgnoreCase);
             foreach (AppItemViewModel item in _all) item.UpdateDriveName(_driveNames);
@@ -618,7 +621,7 @@ public sealed partial class ApplicationsViewModel : ObservableObject
         try
         {
             RecentActivity.Snapshot snapshot = await Task.Run(RecentActivity.Read);
-            if (scan != _activityScan || SortIndex != 6)
+            if (scan != _activityScan || SortIndex != 6 || AppClosing.Started)
             {
                 return;
             }
@@ -630,7 +633,7 @@ public sealed partial class ApplicationsViewModel : ObservableObject
                 _backgroundLog = savedLog;
                 snapshot = RecentActivity.WithBackgroundLog(snapshot, savedLog);
             }
-            if (!liveLog && !savedFresh && !_backgroundDeclined)
+            if (!liveLog && !savedFresh && !_backgroundDeclined && !AppEnvironment.IsTestCopy)
             {
                 string log = savedLog;
                 RecentActivity.BackgroundLogResult result = await Task.Run(() => RecentActivity.RequestBackgroundLog(log));
@@ -645,7 +648,7 @@ public sealed partial class ApplicationsViewModel : ObservableObject
                     ShowMessage(InfoBarSeverity.Informational, "More run history needs approval", "Windows keeps most last-run times for an administrator. Approve the prompt to fill in programs you have opened.");
                 }
             }
-            if (scan != _activityScan || SortIndex != 6)
+            if (scan != _activityScan || SortIndex != 6 || AppClosing.Started)
             {
                 return;
             }

@@ -3,6 +3,7 @@ using Cleanup.Services;
 using Cleanup.Views;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
+using Microsoft.UI.Xaml.Controls;
 namespace Cleanup;
 
 public sealed partial class MainWindow
@@ -36,6 +37,20 @@ public sealed partial class MainWindow
                 report["samples"] = samples;
                 report["organizer"] = await OrganizerSmoke.RunAsync(options.FixtureDirectory!);
                 report["photos"] = await OrganizerSmoke.RunPhotosAsync(options.FixtureDirectory!);
+                SettingsService.Remember(settings =>
+                {
+                    settings.MediaIncludeSubfolders = true;
+                    settings.MediaFindDuplicates = true;
+                    settings.MediaRenameByDate = true;
+                    settings.MediaDateFolders = "yearMonthDay";
+                });
+                foreach (Type page in new[] { typeof(PhotosPage), typeof(VideosPage) })
+                {
+                    await NavigateAsync(page);
+                    if (ContentFrame.Content is not Page { Content: MediaSortView media })
+                        throw new InvalidOperationException($"Media view did not load: {page.Name}");
+                    report[$"nested-{media.Media}"] = await OrganizerSmoke.RunNestedMediaAsync(options.FixtureDirectory!, media);
+                }
                 if (File.Exists(Path.Combine(AppEnvironment.LocalStateDirectory, "last-error.txt"))) throw new InvalidOperationException("The normal application reported an unhandled error. Inspect last-error.txt in the isolated state folder.");
                 report["passed"] = true;
             }

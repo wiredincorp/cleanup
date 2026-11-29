@@ -34,6 +34,20 @@ To update, use Settings > Check for updates, then replace `Cleanup.exe` and keep
 
 Open-source source and developer build notes are in the [development guide](docs/development.md).
 
+## Added in 0.1.8
+
+- **Photos** and **Videos** sort by capture date, then a date in the file name, then the date the file last changed. The preview shows which one was used.
+- **Options** can include subfolders, sort photos and videos together, use day folders, put screenshots in their own folder, or rename files by date. All of these are off until you turn them on.
+- Live Photos and sidecar files move together, and undo checks the whole group before putting any of it back.
+- **Find exact duplicates** is optional. It compares file contents and moves reviewed copies to **Duplicates**. Nothing is deleted.
+
+## Fixed in 0.1.8
+
+- Closing Cleanup soon after opening it, during a folder scan, or while the app list is loading no longer ends in a crash.
+- Cleanup opens faster.
+- When nothing can be sorted, the files staying in place are listed with the reason.
+- The title-bar buttons no longer sit under minimize, maximize and close. Text in **Folders** no longer runs under its buttons, and the **Applications** search box is no longer cut off in a narrow window.
+
 ## Added in 0.1.7
 
 - **Photos** and **Videos** under Organize sort the photos or videos in a folder into year and month folders by the date they were taken or recorded. A file without that date uses the date it last changed, and the preview says which one was used. Other files stay where they are. Every move is previewed first and can be undone from History.

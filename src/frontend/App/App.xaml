@@ -8,6 +8,16 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="CleanupContentDialogStyle"
+                   TargetType="ContentDialog"
+                   BasedOn="{StaticResource DefaultContentDialogStyle}">
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="8" />
+            </Style>
+            <Style TargetType="ContentDialog" BasedOn="{StaticResource CleanupContentDialogStyle}" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

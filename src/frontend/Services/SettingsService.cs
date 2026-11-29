@@ -53,8 +53,14 @@ public sealed class AppSettings
     /// <summary>When a file name is already taken: "ask", "keepBoth", or "skip".</summary>
     public string OrganizeCollisions { get; set; } = "ask";
 
-    /// <summary>Date folders for Photos and Videos: "yearMonth", "year", or "month".</summary>
+    /// <summary>Date folders for Photos and Videos.</summary>
     public string MediaDateFolders { get; set; } = "yearMonth";
+    public bool MediaIncludeSubfolders { get; set; }
+    public bool PhotosIncludeVideos { get; set; }
+    public bool VideosIncludePhotos { get; set; }
+    public bool MediaScreenshotsFolder { get; set; }
+    public bool MediaRenameByDate { get; set; }
+    public bool MediaFindDuplicates { get; set; }
 
     /// <summary>
     /// Folders searched for emulators and their game files, such as a folder that holds your emulators. Steam and

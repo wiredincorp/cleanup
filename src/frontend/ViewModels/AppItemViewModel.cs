@@ -209,6 +209,7 @@ public sealed partial class AppItemViewModel : ObservableObject
         }
         _iconLoading = true;
         ImageSource? icon = await IconLoader.LoadAsync(Record);
+        if (AppClosing.Started) return;
         _iconLoading = false;
         Icon = icon;
         _iconNode = IconsInMemory.AddLast(this);

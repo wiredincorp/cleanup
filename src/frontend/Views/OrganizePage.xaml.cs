@@ -162,9 +162,19 @@ public sealed partial class OrganizePage : Page
             bool tidy = _plan.Operations.Length == 0;
             TidyState.Visibility = tidy ? Visibility.Visible : Visibility.Collapsed;
             PreviewList.Visibility = tidy ? Visibility.Collapsed : Visibility.Visible;
-            TidyDetail.Text = _plan.Skipped.Length > 0 ? "Some files are staying where they are; see why below." : "There are no loose files to sort. Subfolders are left as they are.";
+            bool skipped = _plan.Skipped.Length > 0;
+            TidyDetail.Text = skipped
+                ? $"{(_plan.Skipped.Length == 1 ? "This file is" : $"These {_plan.Skipped.Length} files are")} staying where {(_plan.Skipped.Length == 1 ? "it is" : "they are")}:"
+                : "There are no loose files to sort. Subfolders are left as they are.";
+            // With nothing to move, the reasons are listed in the card itself instead of behind a link.
+            SkippedList.ItemsSource = tidy && skipped ? _plan.Skipped.Select(i => new SkippedSummary(i.FileName, "", i.Reason)).ToArray() : null;
+            SkippedList.Visibility = tidy && skipped ? Visibility.Visible : Visibility.Collapsed;
+            Grid.SetRowSpan(TidyHeader, tidy && skipped ? 1 : 2);
+            TidyHeader.VerticalAlignment = tidy && skipped ? VerticalAlignment.Top : VerticalAlignment.Center;
+            GroupTiles.Visibility = tidy ? Visibility.Collapsed : Visibility.Visible;
+            ApplyButton.Visibility = tidy ? Visibility.Collapsed : Visibility.Visible;
             SkippedButton.Content = $"{_plan.Skipped.Length} staying in place";
-            SkippedButton.Visibility = _plan.Skipped.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            SkippedButton.Visibility = skipped && !tidy ? Visibility.Visible : Visibility.Collapsed;
             ShowStep(PreviewPanel);
             UpdateSummary();
         }

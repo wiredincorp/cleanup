@@ -9,6 +9,7 @@ internal static class AppEnvironment
 {
     private static readonly object StateDirectoryLock = new();
     private static string? _localAppDataRootForSelfTest;
+    private static bool _isolateSelfTestState;
     private static string? _localStateDirectory;
 
     public static string? PackageFullName { get; } = TryGetPackageFullName();
@@ -42,8 +43,20 @@ internal static class AppEnvironment
         }
     }
 
+    /// <summary>
+    /// True for the isolated measurement window. Its history folder is disposable, so it must
+    /// never change real files or apps: anything it changed could not be undone later.
+    /// </summary>
+    public static bool IsTestCopy { get; set; }
+
+    /// <summary>Call before anything that moves files or removes apps or leftovers.</summary>
+    public static void EnsureChangesAllowed()
+    {
+        if (IsTestCopy) throw new InvalidOperationException("This is a test copy of cleanup. It can't change files or apps.");
+    }
+
     /// <summary>Isolates state used by the self-test harness from a developer's profile.</summary>
-    public static void ConfigureLocalAppDataRootForSelfTest(string root)
+    public static void ConfigureLocalAppDataRootForSelfTest(string root, bool usePortableState = true)
     {
         if (string.IsNullOrWhiteSpace(root))
         {
@@ -58,6 +71,7 @@ internal static class AppEnvironment
             }
 
             _localAppDataRootForSelfTest = Path.GetFullPath(root);
+            _isolateSelfTestState = !usePortableState;
         }
     }
 
@@ -105,6 +119,10 @@ internal static class AppEnvironment
 
     private static string ResolveLocalState()
     {
+        if (_isolateSelfTestState)
+        {
+            return Directory.CreateDirectory(GetUserStateDirectory()).FullName;
+        }
         if (IsPackaged)
         {
             return Windows.Storage.ApplicationData.Current.LocalFolder.Path;

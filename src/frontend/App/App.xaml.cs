@@ -29,6 +29,7 @@ public partial class App : Application
 
     public App()
     {
+        PerformanceAudit.Mark("runtimeStarted");
         // Unpackaged builds otherwise find their resources through the executable's
         // file name, so a renamed download such as "Cleanup (1).exe" failed to parse
         // any XAML. Point XAML at the app's PRI file explicitly instead.
@@ -39,6 +40,7 @@ public partial class App : Application
                 args.CustomResourceManager = new Microsoft.Windows.ApplicationModel.Resources.ResourceManager(resources);
         }
         InitializeComponent();
+        PerformanceAudit.Mark("appResources");
         UnhandledException += (_, args) => ReportFailure(args.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
@@ -91,14 +93,16 @@ public partial class App : Application
     {
         var options = SelfTestOptions.Parse(Environment.GetCommandLineArgs());
         _selfTest = options.Enabled || options.UiSmoke;
+        bool isolated = _selfTest || options.IsolatedAudit;
+        AppEnvironment.IsTestCopy = options.IsolatedAudit;
         if (options.UiSmoke && (options.Enabled || options.LocalAppDataRoot is null || options.ReportPath is null || options.FixtureDirectory is null))
             throw new ArgumentException("--ui-smoke requires --local-app-data-root, --report, and --fixture-dir, and cannot be combined with --selftest.");
-        if ((options.Enabled || options.UiSmoke) && options.LocalAppDataRoot is { } localAppDataRoot)
+        if (isolated && options.LocalAppDataRoot is { } localAppDataRoot)
         {
-            AppEnvironment.ConfigureLocalAppDataRootForSelfTest(localAppDataRoot);
+            AppEnvironment.ConfigureLocalAppDataRootForSelfTest(localAppDataRoot, usePortableState: options.Enabled);
         }
 
-        if (!options.Enabled && !options.UiSmoke && SettingsService.Current.RunAsAdministrator && !IsAdministrator
+        if (!isolated && SettingsService.Current.RunAsAdministrator && !IsAdministrator
             && !Environment.GetCommandLineArgs().Any(argument => argument.Equals("--elevate-restart", StringComparison.OrdinalIgnoreCase))
             && TryStartElevated())
         {
@@ -106,7 +110,7 @@ public partial class App : Application
             return;
         }
 
-        if (!options.Enabled)
+        if (!isolated)
         {
             bool elevateRestart = Environment.GetCommandLineArgs().Any(argument => argument.Equals("--elevate-restart", StringComparison.OrdinalIgnoreCase));
             _instanceMutex = new Mutex(false, $"Local\\{AppEnvironment.InstanceName}.MainWindow");
@@ -124,11 +128,14 @@ public partial class App : Application
             }
             ExtractionCache.RemoveStaleInBackground();
         }
+        PerformanceAudit.Mark("launchChecks");
         // The feasibility window is only used by the automated test harness.
         MainWindow = options.Enabled ? new FeasibilityWindow(options) : new MainWindow();
         if (options.UiSmoke && MainWindow is MainWindow normal) normal.ConfigureReleaseSmoke(options);
+        PerformanceAudit.Mark("windowBuilt");
         MainWindow.Activate();
-        if (!options.Enabled) PublishWindowHandle(WinRT.Interop.WindowNative.GetWindowHandle(MainWindow));
+        PerformanceAudit.Mark("activated");
+        if (!isolated) PublishWindowHandle(WinRT.Interop.WindowNative.GetWindowHandle(MainWindow));
     }
 
     /// <summary>
@@ -137,6 +144,7 @@ public partial class App : Application
     /// </summary>
     public static bool TryStartElevated()
     {
+        if (AppEnvironment.IsTestCopy) return false;
         string program = Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName ?? "";
         if (program.Length == 0)
         {
@@ -180,6 +188,7 @@ public partial class App : Application
             app._instanceMutex?.Dispose();
             app._instanceMutex = null;
         }
+        AppClosing.Begin();
         Current.Exit();
     }
 

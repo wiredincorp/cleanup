@@ -11,8 +11,12 @@ internal sealed record SelfTestOptions(
     string? LocalAppDataRoot,
     bool UninstallFixtures,
     bool AllowElevation,
-    bool UiSmoke = false)
+    bool UiSmoke = false,
+    bool PerformanceAudit = false)
 {
+    /// <summary>A normal window with its own data folder, so it can run beside the copy someone is using.</summary>
+    public bool IsolatedAudit => PerformanceAudit && !Enabled && !UiSmoke && LocalAppDataRoot is not null;
+
     public static SelfTestOptions Parse(IReadOnlyList<string> args)
     {
         string? Value(string name)
@@ -36,6 +40,7 @@ internal sealed record SelfTestOptions(
             LocalAppDataRoot: Value("--local-app-data-root"),
             UninstallFixtures: Flag("--uninstall-fixtures"),
             AllowElevation: Flag("--allow-elevation"),
-            UiSmoke: Flag("--ui-smoke"));
+            UiSmoke: Flag("--ui-smoke"),
+            PerformanceAudit: Flag("--performance-audit"));
     }
 }

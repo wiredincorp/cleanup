@@ -19,21 +19,26 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid>
-            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                <Button x:Name="BackButton" Click="OnBackClick" IsEnabled="False" AutomationProperties.Name="Back" ToolTipService.ToolTip="Back">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon Glyph="&#xE72B;" FontSize="14" />
-                        <TextBlock Text="Back" />
-                    </StackPanel>
-                </Button>
-                <StackPanel Spacing="4">
-                    <TextBlock Text="Folders" Style="{StaticResource TitleTextBlockStyle}" />
-                    <TextBlock x:Name="CountText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Looking through the drives" />
-                    <TextBlock x:Name="ScanNote" Text="This may take a minute." Visibility="Collapsed" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
+        <!-- The counts and notes get their own full-width row, so long text never runs under the buttons. -->
+        <Grid ColumnSpacing="12" RowSpacing="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Button x:Name="BackButton" Click="OnBackClick" IsEnabled="False" Padding="10,8" VerticalAlignment="Center" AutomationProperties.Name="Back" ToolTipService.ToolTip="Back">
+                <FontIcon Glyph="&#xE72B;" FontSize="14" />
+            </Button>
+            <TextBlock Grid.Column="1" Text="Folders" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Spacing="4">
+                <TextBlock x:Name="CountText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Looking through the drives" TextWrapping="Wrap" />
+                <TextBlock x:Name="ScanNote" Text="This may take a minute." Visibility="Collapsed" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
             </StackPanel>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Spacing="8">
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
                 <Button Content="Open" Click="OnOpenClick" AutomationProperties.Name="Open in Explorer" />
                 <Button Content="Scan log" Click="OnLogClick" AutomationProperties.Name="Scan log" />
                 <Button x:Name="BackgroundScanButton" Content="Scan in background" Click="OnBackgroundClick" AutomationProperties.Name="Scan in background" ToolTipService.ToolTip="Press again to turn it off" />
@@ -43,7 +48,7 @@
 
         <TextBlock x:Name="LocationText" Grid.Row="1" Text="This PC" IsTextSelectionEnabled="True" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
-        <TextBox x:Name="SearchBox" Grid.Row="2" PlaceholderText="Search folders and files" AutomationProperties.Name="Search folders" TextChanged="OnSearchChanged" />
+        <TextBox x:Name="SearchBox" Grid.Row="2" PlaceholderText="Search by name or path" AutomationProperties.Name="Search folders" TextChanged="OnSearchChanged" />
 
         <Grid Grid.Row="3" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
@@ -86,7 +91,10 @@
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
-            <TextBox x:Name="LogText" Grid.Row="2" Height="160" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Visibility="Collapsed" ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Scan log text" />
+            <StackPanel Grid.Row="2" Spacing="8">
+                <HyperlinkButton x:Name="ShowMoreButton" Content="Show more" Click="OnShowMoreClick" Visibility="Collapsed" />
+                <TextBox x:Name="LogText" Height="160" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Visibility="Collapsed" ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Scan log text" />
+            </StackPanel>
         </Grid>
     </Grid>
 </Page>

@@ -166,6 +166,14 @@ Check("each folder is reported when its own size is finished", () => {
         Assert(seen[big].Size == 57);
         Assert(seen[small].Size == 10);
         Assert(scan.Root.Size == 67);
+        var search = FolderScan.Find(seen, null, ".bin", FolderScan.Column.Size, true, 2, CancellationToken.None);
+        Assert(search.Total == 3 && search.Nodes.Select(node => node.Name).SequenceEqual(["a.bin", "b.bin"]));
+        var byPath = FolderScan.Find(seen, null, "BIG/nested/c.bin", FolderScan.Column.Path, false, 2, CancellationToken.None);
+        Assert(byPath.Total == 1 && byPath.Nodes[0].FullPath == Path.Combine(root, "big", "nested", "c.bin"));
+        var partial = FolderScan.Find(seen.Take(nested + 1).ToArray(), null, ".bin", FolderScan.Column.Size, true, 10, CancellationToken.None);
+        Assert(partial.Nodes.Any(node => node.Name == "c.bin") && partial.Nodes.All(node => node.Name != "a.bin"));
+        Expect<OperationCanceledException>(() =>
+            FolderScan.Find(seen, null, ".bin", FolderScan.Column.Size, true, 2, new CancellationToken(true)));
     }
     finally { Directory.Delete(root, recursive: true); }
 });

@@ -462,17 +462,17 @@ details[open] .plus::before { transform: rotate(180deg); }
 .site-footer .brand { font-size: 17px; }
 
 /* Dialog */
-dialog { width: min(460px, calc(100% - 32px)); max-height: calc(100dvh - 48px); margin: auto; padding: 0; overflow-y: auto; border: 0; border-radius: 8px; background: var(--bg); color: var(--text); box-shadow: 0 40px 120px -20px #0006; }
+dialog { width: min(480px, calc(100% - 32px)); max-height: calc(100dvh - 40px); margin: auto; padding: 0; overflow-y: auto; border: 0; border-radius: 18px; background: var(--bg); color: var(--text); box-shadow: 0 32px 88px -24px #0008; }
 :root:has(dialog[open]) { overflow: hidden; }
-dialog::backdrop { background: color-mix(in srgb, #0e1113 50%, transparent); backdrop-filter: blur(6px); }
-.dialog-content { padding: 28px; }
-.dialog-content .section-index { margin-bottom: 14px; padding: 0; }
-.dialog-content h2 { font-size: 32px; }
-.dialog-content > p:not(.mono) { margin-block: 14px 18px; color: var(--muted); font-size: 15px; }
-.dialog-content ul { display: grid; gap: 6px; margin: 0 0 22px; padding: 0; list-style: none; }
-.dialog-content li { display: flex; align-items: center; gap: 12px; font-size: 15px; }
-.dialog-content li::before { content: ""; width: 6px; height: 6px; border-radius: 1px; background: var(--celadon); }
-.dialog-note { margin-bottom: 20px; color: var(--muted); }
+dialog::backdrop { background: color-mix(in srgb, #0e1113 56%, transparent); backdrop-filter: blur(8px); }
+.dialog-content { padding: 32px; }
+.dialog-content .section-index { margin-bottom: 16px; padding: 0; }
+.dialog-content h2 { font-size: clamp(30px, 6vw, 38px); line-height: 1; letter-spacing: -.045em; }
+.dialog-content > p:not(.mono) { margin-block: 16px 20px; color: var(--muted); font-size: 15px; line-height: 1.65; }
+.dialog-content ul { display: grid; gap: 8px; margin: 0 0 24px; padding: 0; list-style: none; }
+.dialog-content li { display: flex; align-items: center; gap: 12px; min-height: 28px; font-size: 15px; }
+.dialog-content li::before { content: ""; width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: var(--tone-mint); }
+.dialog-note { margin-bottom: 20px; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .dialog-content .button { width: 100%; }
 @media (prefers-reduced-motion: no-preference) {
   dialog[open] { animation: dialog-in 420ms var(--ease-out); }
@@ -558,6 +558,7 @@ dialog::backdrop { background: color-mix(in srgb, #0e1113 50%, transparent); bac
   .faq-question { font-size: 16px; }
   .faq-list details p { padding: 4px 8px 18px 40px; }
   .footer-row { flex-direction: column; align-items: flex-start; gap: 4px; padding-block: 24px 32px; }
+  dialog { width: min(480px, calc(100% - 24px)); max-height: calc(100dvh - 24px); border-radius: 16px; }
   .dialog-content { padding: 24px; }
   .docs-main { width: calc(100% - 40px); }
 }
