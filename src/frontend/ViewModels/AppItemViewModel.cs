@@ -49,8 +49,7 @@ public sealed partial class AppItemViewModel : ObservableObject
     /// <summary>How a game is opened. Installed apps are opened from their own records instead, so this is null for them.</summary>
     public LaunchTarget? Launch { get; }
 
-    /// <summary>Steam, Epic, and emulator entries are games; everything else is an installed app.</summary>
-    public bool IsGame => Record.Technology is "steam" or "epic" or "emulator";
+    public bool IsGame => Record.Technology is "steam" or "epic" or "gog" or "xbox" or "emulator";
 
     public string Name { get; }
 
@@ -130,7 +129,30 @@ public sealed partial class AppItemViewModel : ObservableObject
 
     public string DateText => InstallDate?.ToString("d", CultureInfo.CurrentCulture) ?? "";
 
-    public string DateDetail => InstallDate?.ToString("D", CultureInfo.CurrentCulture) ?? "Not reported";
+    public string DateDetailLabel => Record.LastUpdated is not null ? "Updated"
+        : Record.Technology is "gog" or "xbox" && InstallDate is not null ? "Installed · Windows" : "Installed";
+
+    public string DateDetail => Record.LastUpdated?.ToString("D", CultureInfo.CurrentCulture)
+        ?? InstallDate?.ToString("D", CultureInfo.CurrentCulture) ?? "Not reported";
+
+    public bool HasGameFile => Record.GameFile is not null;
+    public string? GameFileName => Path.GetFileName(Record.GameFile);
+    public bool HasGameIdentity => Record.GameIdentifier is not null;
+    public string? GameIdentity => string.Join(" · ", new[] { Record.GameIdentifier, Record.GameRegion }.OfType<string>());
+    public bool HasInstallSource => Record.InstallSource is not null;
+    public bool HasPlayDetails => Record.Technology is "steam" or "gog" or "xbox";
+    public string PlayDetail => Record.LastRun?.ToString("g", CultureInfo.CurrentCulture) ?? "Not reported";
+    public string PlayDetailLabel => Record.Technology == "steam" ? "Last played · Steam" : "Last played";
+
+    [ObservableProperty]
+    public partial string WindowsLaunchDetail { get; set; } = "";
+
+    public bool HasWindowsLaunch => WindowsLaunchDetail.Length > 0;
+
+    partial void OnWindowsLaunchDetailChanged(string value) => OnPropertyChanged(nameof(HasWindowsLaunch));
+
+    internal void UpdateWindowsLaunch(DateTime? time) =>
+        WindowsLaunchDetail = Record.Technology is "gog" or "xbox" ? time?.ToString("g", CultureInfo.CurrentCulture) ?? "" : "";
 
     public string TypeText => Record.Technology switch
     {
@@ -138,6 +160,8 @@ public sealed partial class AppItemViewModel : ObservableObject
         "msi" => "Windows Installer",
         "steam" => "Steam game",
         "epic" => "Epic game",
+        "gog" => "GOG game",
+        "xbox" => "Xbox game",
         "emulator" => "Emulator game",
         _ => "Desktop app",
     };
@@ -188,7 +212,10 @@ public sealed partial class AppItemViewModel : ObservableObject
 
     public bool Matches(string query) =>
         Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
-        || Publisher.Contains(query, StringComparison.CurrentCultureIgnoreCase);
+        || Publisher.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+        || (IsGame && (TypeText.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+            || Record.GameIdentifier?.Contains(query, StringComparison.OrdinalIgnoreCase) == true
+            || Record.GameRegion?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true));
 
     /// <summary>
     /// Loads the icon when the row is shown. Icons are kept for the most recently shown rows only, so a long

@@ -9,4 +9,6 @@ public sealed partial class PhotosPage : Page
     {
         InitializeComponent();
     }
+
+    internal Task OpenFolderFromScanAsync(string path) => Preview.OpenFolderFromScanAsync(path);
 }

@@ -63,8 +63,7 @@ public sealed class AppSettings
     public bool MediaFindDuplicates { get; set; }
 
     /// <summary>
-    /// Folders searched for emulators and their game files, such as a folder that holds your emulators. Steam and
-    /// Epic Games libraries are found without this list.
+    /// Folders searched for emulators and their game files. Launcher libraries are found independently.
     /// </summary>
     public List<string> GameFolders { get; set; } = [];
 }

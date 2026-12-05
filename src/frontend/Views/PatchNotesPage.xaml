@@ -32,6 +32,13 @@
             <TextBlock Style="{StaticResource NoteStyle}" Text="Live Photos and sidecar files move together. Undo checks the whole group before putting any of it back." />
             <TextBlock Style="{StaticResource NoteStyle}" Text="Find exact duplicates compares file contents and moves reviewed copies to a Duplicates folder. Nothing is deleted. It is off until you turn it on." />
 
+            <TextBlock Style="{StaticResource TopicStyle}" Text="Folders" />
+            <TextBlock Style="{StaticResource NoteStyle}" Text="Scan this PC, one drive, or one folder. Use Scan log to see skipped paths and reasons, or Review in to preview a folder in Organize, Photos, or Videos." />
+            <TextBlock Style="{StaticResource NoteStyle}" Text="Sort by Size or Size on disk. With administrator access, Cleanup can read the NTFS file table directly on supported drives." />
+
+            <TextBlock Style="{StaticResource TopicStyle}" Text="Games" />
+            <TextBlock Style="{StaticResource NoteStyle}" Text="Find installed GOG and Xbox games, and see local game titles, IDs, regions, and covers for Dolphin, PCSX2, and DuckStation when available." />
+
             <TextBlock Style="{StaticResource GroupStyle}" Text="Fixed" />
 
             <TextBlock Style="{StaticResource TopicStyle}" Text="Opening and closing" />

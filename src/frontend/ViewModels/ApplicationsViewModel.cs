@@ -673,7 +673,14 @@ public sealed partial class ApplicationsViewModel : ObservableObject
             {
                 executable = null;
             }
-            RecentActivity.RunHit hit = show ? _activity.Match(item.Record.InstallLocation, executable, item.Record.PackageFamilyName, item.Name) : default;
+            RecentActivity.RunHit hit = item.Record.Technology switch
+            {
+                "gog" or "xbox" => _activity.MatchGame(item.Record.GameExecutable, item.Record.PackageFamilyName),
+                "emulator" => default,
+                _ when show => _activity.Match(item.Record.InstallLocation, executable, item.Record.PackageFamilyName, item.Name),
+                _ => default,
+            };
+            item.UpdateWindowsLaunch(hit.LastRan);
             DateTime? ran = hit.LastRan;
             if (item.Record.LastRun is DateTime played && (ran is null || played > ran))
             {
@@ -700,6 +707,11 @@ public sealed partial class ApplicationsViewModel : ObservableObject
             4 => view.Where(i => i.IsGame),
             _ => view,
         };
+        if (TypeFilterIndex == 0)
+        {
+            var gameInventoryIds = _all.Select(item => item.Record.InventoryId).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+            view = view.Where(item => !gameInventoryIds.Contains(item.Record.Id));
+        }
         IOrderedEnumerable<AppItemViewModel> Order<T>(Func<AppItemViewModel, T> key, IComparer<T>? comparer = null) =>
             SortDescending ? view.OrderByDescending(key, comparer) : view.OrderBy(key, comparer);
         IOrderedEnumerable<AppItemViewModel> OrderKnown<T>(Func<AppItemViewModel, bool> missing, Func<AppItemViewModel, T> key, IComparer<T>? comparer = null)

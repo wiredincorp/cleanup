@@ -14,17 +14,42 @@ namespace Cleanup.Services;
 internal static class IconLoader
 {
     private static readonly SemaphoreSlim Gate = new(4);
+    private static readonly string[] ArtExtensions = [".png", ".ico", ".jpg", ".jpeg", ".webp"];
 
-    public static Task<ImageSource?> LoadAsync(AppRecord app)
+    public static async Task<ImageSource?> LoadAsync(AppRecord app)
     {
-        string? path = ResolvePath(app);
-        return path is null ? Task.FromResult<ImageSource?>(null) : LoadFileAsync(path);
+        await Gate.WaitAsync();
+        try
+        {
+            if (AppClosing.Started) return null;
+            string[] files = await Task.Run(() => Candidates(app)
+                .Select(FindExisting)
+                .OfType<string>()
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray());
+            foreach (string file in files)
+            {
+                if (AppClosing.Started) return null;
+                if (await LoadFileAsync(file) is { } icon) return icon;
+            }
+            return null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+        finally
+        {
+            Gate.Release();
+        }
     }
 
     /// <summary>Turns a DisplayIcon value ("C:\app.exe,0") or package logo URI into a local file path.</summary>
-    internal static string? ResolvePath(AppRecord app)
+    internal static string? ResolvePath(AppRecord app) => ResolvePath(app.IconSource);
+
+    private static string? ResolvePath(string? value)
     {
-        string? source = app.IconSource?.Trim();
+        string? source = value?.Trim();
         if (string.IsNullOrEmpty(source))
         {
             return null;
@@ -41,37 +66,71 @@ internal static class IconLoader
             source = source[..comma].Trim().Trim('"');
         }
         source = Environment.ExpandEnvironmentVariables(source);
-        return Path.IsPathFullyQualified(source) && !source.StartsWith(@"\\", StringComparison.Ordinal) ? source : null;
+        return IsLocalPath(source) ? source : null;
+    }
+
+    private static bool IsLocalPath(string path) => Path.IsPathFullyQualified(path) && !path.StartsWith(@"\\", StringComparison.Ordinal);
+
+    private static IEnumerable<string> Candidates(AppRecord app)
+    {
+        if (app.ArtworkPath is { } artwork && IsLocalPath(artwork)) yield return artwork;
+        // A comma followed by digits can be part of a game title. Only
+        // registered DisplayIcon values have an optional resource index.
+        if (app.ArtworkStem is { } stem && IsLocalPath(stem))
+        {
+            foreach (string extension in ArtExtensions)
+            {
+                string art = stem + extension;
+                if (File.Exists(art)) yield return art;
+            }
+        }
+        if (ResolvePath(app) is { } registered) yield return registered;
+        if (ResolvePath(app.FallbackIconSource) is { } fallback) yield return fallback;
+
+        if (ResolvePath(app.InstallLocation) is not { } location) yield break;
+        string[] programs = app.DisplayName.Trim() switch
+        {
+            "Steam" => ["steam.exe"],
+            "Epic Games Launcher" => [@"Portal\Binaries\Win64\EpicGamesLauncher.exe", @"Portal\Binaries\Win32\EpicGamesLauncher.exe"],
+            "GOG GALAXY" => ["GalaxyClient.exe"],
+            "Battle.net" => ["Battle.net Launcher.exe", "Battle.net.exe"],
+            "Ubisoft Connect" => ["UbisoftConnect.exe", "upc.exe"],
+            "EA app" => ["EADesktop.exe", @"EA Desktop\EADesktop.exe"],
+            _ => [],
+        };
+        foreach (string program in programs)
+        {
+            string candidate = Path.Combine(location, program);
+            if (File.Exists(candidate)) yield return candidate;
+        }
     }
 
     private static async Task<ImageSource?> LoadFileAsync(string path)
     {
-        await Gate.WaitAsync();
         try
         {
-            string? file = await Task.Run(() => FindExisting(path));
-            if (file is null || AppClosing.Started)
+            StorageFile storageFile = await StorageFile.GetFileFromPathAsync(path);
+            if (AppClosing.Started) return null;
+            var bitmap = new BitmapImage { DecodePixelWidth = 64 };
+            if (ArtExtensions.Contains(storageFile.FileType, StringComparer.OrdinalIgnoreCase))
             {
-                return null;
+                using var stream = await storageFile.OpenReadAsync();
+                if (AppClosing.Started || stream.Size is 0 or > 8 * 1024 * 1024) return null;
+                await bitmap.SetSourceAsync(stream);
+                return bitmap;
             }
-            StorageFile storageFile = await StorageFile.GetFileFromPathAsync(file);
+
             using StorageItemThumbnail thumbnail = await storageFile.GetThumbnailAsync(ThumbnailMode.SingleItem, 32, ThumbnailOptions.UseCurrentScale);
             if (thumbnail is null || AppClosing.Started)
             {
                 return null;
             }
-            var bitmap = new BitmapImage();
-            bitmap.DecodePixelWidth = 40;
             await bitmap.SetSourceAsync(thumbnail);
             return bitmap;
         }
         catch (Exception)
         {
             return null;
-        }
-        finally
-        {
-            Gate.Release();
         }
     }
 

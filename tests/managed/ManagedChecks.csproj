@@ -3,6 +3,7 @@
     <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/frontend/Services/KeyValues.cs" Link="KeyValues.cs" />
@@ -13,5 +14,9 @@
     <Compile Include="../../src/frontend/Services/RecentActivity.cs" Link="RecentActivity.cs" />
     <Compile Include="../../src/frontend/Services/InstallSize.cs" Link="InstallSize.cs" />
     <Compile Include="../../src/frontend/Services/FolderScan.cs" Link="FolderScan.cs" />
+    <Compile Include="../../src/frontend/Services/NtfsScan.cs" Link="NtfsScan.cs" />
+    <Compile Include="../../src/frontend/Services/ParamSfo.cs" Link="ParamSfo.cs" />
+    <Compile Include="../../src/frontend/Services/EmulatorMetadata.cs" Link="EmulatorMetadata.cs" />
+    <Compile Include="../../src/frontend/Services/GameInstallMetadata.cs" Link="GameInstallMetadata.cs" />
   </ItemGroup>
 </Project>

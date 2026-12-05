@@ -39,6 +39,17 @@ Local checks have covered install, launch, native loading, inventory, disposable
 file moves, persistence, uninstall, and retaining data. A development-machine pass
 does not prove a clean Windows installation works without preinstalled runtimes.
 
+### Folders verification for 0.1.8
+
+- On the same fixed NTFS drive, run a drive scan as a standard user, then run it again
+  using **Run as administrator**. Confirm **Scan log** identifies the NTFS file table
+  in the elevated run. Record the time to the first results, time to finish, and peak
+  memory. Compare both size columns on a readable test folder with an ordinary file,
+  a hard link, a sparse file, and a junction. Stop and restart a scan in each mode.
+- Scan a single test folder and use **Review in** to open its Organize, Photos, and
+  Videos previews. Confirm the source path and check that files stay in place
+  until the user confirms the moves.
+
 ## Before a stable launch
 
 - Validate the portable EXE and setup on a clean Windows 11 x64 VM with no developer

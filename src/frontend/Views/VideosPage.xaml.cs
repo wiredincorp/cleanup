@@ -9,4 +9,6 @@ public sealed partial class VideosPage : Page
     {
         InitializeComponent();
     }
+
+    internal Task OpenFolderFromScanAsync(string path) => Preview.OpenFolderFromScanAsync(path);
 }

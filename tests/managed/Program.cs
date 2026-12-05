@@ -7,6 +7,12 @@ void Expect<T>(Action test) where T : Exception { try { test(); } catch (T) { re
 void Assert(bool value) { if (!value) throw new Exception("Assertion failed"); }
 ReleaseVersion V(string value) => ReleaseVersion.Parse(value) ?? throw new Exception(value);
 
+Check("Windows folder scan counts hard-linked allocation once per subtree and reads sparse allocation", NtfsFixtures.CheckDirectoryAllocation);
+Check("NTFS size on disk uses physical allocation for sparse and compressed records", NtfsFixtures.CheckRecordAllocation);
+Check("emulator disc IDs, regions, catalog titles and covers resolve from local metadata", GameFixtures.CheckEmulators);
+Check("GOG install metadata verifies the game ID, primary executable and path containment", GameFixtures.CheckGog);
+Check("Xbox marker and install manifest distinguish registered GDK games from apps and partial installs", GameFixtures.CheckXbox);
+
 Check("Steam metadata stays compatible", () => Assert(KeyValues.Parse("\"LibraryFolders\" { \"path\" \"D:\\\\games\" }")["libraryfolders"] is Dictionary<string, object>));
 Check("deep metadata raises a recoverable exception", () => Expect<FormatException>(() => KeyValues.Parse(string.Concat(Enumerable.Repeat("a {", 50_000)))));
 Check("oversized and unterminated metadata is rejected", () => { Expect<FormatException>(() => KeyValues.Parse(new string('a', 1024 * 1024 + 1))); Expect<FormatException>(() => KeyValues.Parse("\"unfinished")); });
@@ -192,5 +198,41 @@ Check("folder scan leaves out folders Windows needs to run", () => {
     Assert(!FolderScan.IsProtectedSystem(@"C:\Users\me\Documents"));
     Assert(!FolderScan.IsProtectedSystem(@"C:\Program Files\Steam"));
     Assert(!FolderScan.IsProtectedSystem(@"D:\Games\Windows"));
+});
+Check("NTFS records preserve sizes, hard-link paths, and directory exclusions", NtfsFixtures.BuildsTheExpectedFolderTree);
+Check("NTFS reads signed data runs and rejects torn records", NtfsFixtures.ValidatesDataRunsAndRecordFixups);
+Check("PS3 metadata uses the application version and keeps the title", () =>
+{
+    string path = Path.Combine(Path.GetTempPath(), $"cleanup-param-{Guid.NewGuid():N}.sfo");
+    try
+    {
+        using (var writer = new BinaryWriter(File.Create(path)))
+        {
+            byte[] keys = "TITLE\0VERSION\0APP_VER\0"u8.ToArray();
+            byte[] values = "Fixture title\0"u8.ToArray();
+            writer.Write("\0PSF"u8);
+            writer.Write(0x0101u);
+            writer.Write(68u);
+            writer.Write(68u + (uint)keys.Length);
+            writer.Write(3u);
+            foreach ((ushort offset, uint length, uint field) in new (ushort, uint, uint)[]
+            {
+                (0, (uint)values.Length, 0), (6, 6, (uint)values.Length), (14, 6, (uint)values.Length + 6),
+            })
+            {
+                writer.Write(offset);
+                writer.Write((ushort)0x0204);
+                writer.Write(length);
+                writer.Write(length);
+                writer.Write(field);
+            }
+            writer.Write(keys);
+            writer.Write(values);
+            writer.Write("01.00\0"u8);
+            writer.Write("02.50\0"u8);
+        }
+        Assert(ParamSfo.Read(path) is { Title: "Fixture title", Version: "02.50" });
+    }
+    finally { File.Delete(path); }
 });
 Console.WriteLine($"{passed} managed regression checks passed.");

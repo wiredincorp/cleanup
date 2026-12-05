@@ -36,13 +36,34 @@
             <TextBlock Grid.Column="1" Text="Folders" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Spacing="4">
                 <TextBlock x:Name="CountText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Looking through the drives" TextWrapping="Wrap" />
+                <TextBlock x:Name="SkippedText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                 <TextBlock x:Name="ScanNote" Text="This may take a minute." Visibility="Collapsed" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
                 <Button Content="Open" Click="OnOpenClick" AutomationProperties.Name="Open in Explorer" />
+                <DropDownButton x:Name="ReviewButton" Content="Review in" IsEnabled="False" AutomationProperties.Name="Review folder in">
+                    <DropDownButton.Flyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem Text="Organize" Tag="organize" Click="OnReviewClick" />
+                            <MenuFlyoutItem Text="Photos" Tag="photos" Click="OnReviewClick" />
+                            <MenuFlyoutItem Text="Videos" Tag="videos" Click="OnReviewClick" />
+                        </MenuFlyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
                 <Button Content="Scan log" Click="OnLogClick" AutomationProperties.Name="Scan log" />
-                <Button x:Name="BackgroundScanButton" Content="Scan in background" Click="OnBackgroundClick" AutomationProperties.Name="Scan in background" ToolTipService.ToolTip="Press again to turn it off" />
-                <Button Content="Rescan" Click="OnRescanClick" AutomationProperties.Name="Rescan folders" />
+                <DropDownButton x:Name="ScanButton" Content="Scan" AutomationProperties.Name="Scan options">
+                    <DropDownButton.Flyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem Text="Scan this PC" Click="OnScanPcClick" />
+                            <MenuFlyoutItem Text="Choose folder or drive…" Click="OnChooseScanFolderClick" />
+                            <MenuFlyoutItem x:Name="ScanSelectionItem" IsEnabled="False" Text="Scan selected folder" Click="OnScanSelectionClick" />
+                            <MenuFlyoutItem Text="Rescan current scope" Click="OnRescanClick" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem x:Name="StopScanItem" IsEnabled="False" Text="Stop scan" Click="OnStopScanClick" />
+                            <ToggleMenuFlyoutItem x:Name="BackgroundScanButton" Text="Scan in background" Click="OnBackgroundClick" />
+                        </MenuFlyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
             </StackPanel>
         </Grid>
 
@@ -70,12 +91,15 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="2*" />
                     <ColumnDefinition Width="120" />
+                    <ColumnDefinition Width="128" />
                 </Grid.ColumnDefinitions>
                 <Button x:Name="NameSort" Content="Name" Tag="Name" Click="OnSortClick" HorizontalAlignment="Left" AutomationProperties.Name="Sort by name" />
                 <Button x:Name="PathSort" Grid.Column="1" Content="Path" Tag="Path" Click="OnSortClick" HorizontalAlignment="Left" AutomationProperties.Name="Sort by path" />
                 <Button x:Name="SizeSort" Grid.Column="2" Content="Size ↓" Tag="Size" Click="OnSortClick" HorizontalAlignment="Right" AutomationProperties.Name="Sort by size" />
+                <Button x:Name="AllocatedSort" Grid.Column="3" Content="Size on disk" Tag="Allocated" Click="OnSortClick" HorizontalAlignment="Right"
+                        AutomationProperties.Name="Sort by size on disk" ToolTipService.ToolTip="Allocated space for file contents. Each folder counts hard-linked data once. Excludes filesystem metadata and alternate streams." />
             </Grid>
-            <ListView x:Name="FolderList" Grid.Row="1" IsItemClickEnabled="True" ItemClick="OnItemClick" SelectionMode="Single" AutomationProperties.Name="Folder results">
+            <ListView x:Name="FolderList" Grid.Row="1" IsItemClickEnabled="True" ItemClick="OnItemClick" SelectionChanged="OnSelectionChanged" SelectionMode="Single" AutomationProperties.Name="Folder results">
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="vm:FolderRowViewModel">
                         <Grid Padding="4,8" ColumnSpacing="12">
@@ -83,10 +107,12 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="2*" />
                                 <ColumnDefinition Width="120" />
+                                <ColumnDefinition Width="128" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
                             <TextBlock Grid.Column="1" Text="{x:Bind Path}" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock Grid.Column="2" Text="{x:Bind SizeText}" HorizontalAlignment="Right" />
+                            <TextBlock Grid.Column="3" Text="{x:Bind AllocatedText}" HorizontalAlignment="Right" />
                         </Grid>
                     </DataTemplate>
                 </ListView.ItemTemplate>

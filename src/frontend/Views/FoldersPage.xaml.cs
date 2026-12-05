@@ -4,6 +4,8 @@ using Cleanup.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Windows.Storage.Pickers;
+using WinRT.Interop;
 
 namespace Cleanup.Views;
 
@@ -11,6 +13,7 @@ public sealed partial class FoldersPage : Page
 {
     private static readonly object _gate = new();
     private static readonly List<FolderScan.Node> _loaded = new();
+    private static readonly List<FolderScan.Node> _scopeChildren = new();
     private static readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);
     private static readonly List<string> _log = new();
     private readonly List<FolderScan.Node> _trail = new();
@@ -19,7 +22,9 @@ public sealed partial class FoldersPage : Page
     private static FoldersPage? _page;
     private static bool _scanning;
     private static bool _background;
-    private static bool _stoppedByToggle;
+    private static string? _scanPath;
+    private static int _skipped;
+    private bool _choosingFolder;
     private FolderScan.Column _column = FolderScan.Column.Size;
     private bool _descending = true;
     private static bool _started;
@@ -51,54 +56,100 @@ public sealed partial class FoldersPage : Page
         _page = this;
         if (_scanning)
             _refresh.Start();
-        if (_scanning || _loaded.Count > 0)
+        if (_started)
         {
             ShowRows();
             Progress.IsIndeterminate = _scanning;
-            ScanNote.Visibility = _scanning ? Visibility.Visible : Visibility.Collapsed;
-            if (_scanning && _background)
-            {
-                ScanNote.Text = "Scanning in the background. This may take a minute. Other pages stay usable.";
-            }
-            ShowBackgroundButton();
-            return;
-        }
-        if (_started)
-        {
+            UpdateScanControls();
             return;
         }
         _started = true;
-        await StartScanAsync(reset: true);
+        await StartScanAsync(null);
     }
 
-    private async void OnRescanClick(object sender, RoutedEventArgs e) => await StartScanAsync(reset: true);
+    private async void OnRescanClick(object sender, RoutedEventArgs e) => await StartScanAsync(_scanPath);
+
+    private async void OnScanPcClick(object sender, RoutedEventArgs e) => await StartScanAsync(null);
+
+    private async void OnChooseScanFolderClick(object sender, RoutedEventArgs e)
+    {
+        if (_choosingFolder || App.MainWindow is not { } window) return;
+        _choosingFolder = true;
+        try
+        {
+            var picker = new FolderPicker();
+            picker.FileTypeFilter.Add("*");
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(window));
+            if (await picker.PickSingleFolderAsync() is { } folder && IsLoaded && !AppClosing.Started)
+                await StartScanAsync(folder.Path);
+        }
+        catch (Exception error) when (!AppClosing.Started)
+        {
+            StatusText.Text = $"Couldn't choose a scan folder: {error.Message}";
+        }
+        finally { _choosingFolder = false; }
+    }
+
+    private async void OnScanSelectionClick(object sender, RoutedEventArgs e)
+    {
+        if (ReviewFolderPath() is { } path) await StartScanAsync(path);
+    }
+
+    private void OnStopScanClick(object sender, RoutedEventArgs e) => _scan?.Cancel();
 
     private void OnBackgroundClick(object sender, RoutedEventArgs e)
     {
-        _page = this;
-        if (_background)
+        _background = BackgroundScanButton.IsChecked;
+        if (_background && !_scanning)
         {
-            _background = false;
-            ShowBackgroundButton();
-            ScanNote.Text = "This may take a minute.";
-            ScanNote.Visibility = _scanning ? Visibility.Visible : Visibility.Collapsed;
-            StatusText.Text = _scanning ? "Background scan off. This scan is still running." : "Background scan off";
+            _ = StartScanAsync(_scanPath);
             return;
         }
-        _background = true;
-        ShowBackgroundButton();
-        if (!_scanning)
-        {
-            _ = StartScanAsync(reset: _loaded.Count == 0);
-        }
-        ScanNote.Text = "Scanning in the background. This may take a minute. Other pages stay usable.";
-        ScanNote.Visibility = Visibility.Visible;
-        StatusText.Text = "Scanning in the background";
+        UpdateScanControls();
     }
 
-    private void ShowBackgroundButton()
+    private void UpdateScanControls()
     {
-        BackgroundScanButton.Content = _background ? "Background scan on" : "Scan in background";
+        BackgroundScanButton.IsChecked = _background;
+        StopScanItem.IsEnabled = _scanning;
+        ScanNote.Visibility = _scanning ? Visibility.Visible : Visibility.Collapsed;
+        ScanNote.Text = _background ? "Scanning in the background. Other pages stay usable." : "This may take a minute.";
+        SkippedText.Visibility = _skipped > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SkippedText.Text = $"{_skipped:N0} {(_skipped == 1 ? "item skipped" : "items skipped")} · See Scan log for paths and reasons.";
+        UpdateSelectionControls();
+    }
+
+    private void OnSelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateSelectionControls();
+
+    private void UpdateSelectionControls()
+    {
+        if (ReviewButton is null || ScanSelectionItem is null) return;
+        bool hasFolder = ReviewFolderPath() is not null;
+        ReviewButton.IsEnabled = hasFolder;
+        ScanSelectionItem.IsEnabled = hasFolder;
+    }
+
+    private string? ReviewFolderPath() => FolderList?.SelectedItem is FolderRowViewModel row
+        ? row.Node.IsFolder ? row.Path : null
+        : _trail.LastOrDefault()?.FullPath ?? _scanPath;
+
+    private async void OnReviewClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: string target } || ReviewFolderPath() is not { } path
+            || App.MainWindow is not MainWindow window) return;
+        int generation = _generation;
+        try
+        {
+            await Task.Run(() => FolderScan.ValidateSelectedFolder(path), AppClosing.Token);
+            if (!AppClosing.Started && IsLoaded && generation == _generation && ReviewFolderPath() == path)
+                await window.OpenFolderPreviewAsync(target, path);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            if (IsLoaded && generation == _generation)
+                StatusText.Text = $"Couldn't review this folder: {error.Message}";
+        }
+        catch (OperationCanceledException) when (AppClosing.Started) { }
     }
 
     private void OnBackClick(object sender, RoutedEventArgs e) => GoBack();
@@ -139,7 +190,7 @@ public sealed partial class FoldersPage : Page
         {
             lock (_gate)
             {
-                path = _trail.Count > 0 ? _trail[^1].FullPath : null;
+                path = _trail.Count > 0 ? _trail[^1].FullPath : _scanPath;
             }
         }
         if (string.IsNullOrWhiteSpace(path))
@@ -185,7 +236,7 @@ public sealed partial class FoldersPage : Page
         else
         {
             _column = column;
-            _descending = column == FolderScan.Column.Size;
+            _descending = column is FolderScan.Column.Size or FolderScan.Column.Allocated;
         }
         ShowRows();
     }
@@ -200,71 +251,51 @@ public sealed partial class FoldersPage : Page
         ShowRows();
     }
 
-    private async Task StartScanAsync(bool reset)
+    private async Task StartScanAsync(string? path)
     {
-        if (!reset && _scanning)
-        {
-            return;
-        }
         _scan?.Cancel();
         var scan = CancellationTokenSource.CreateLinkedTokenSource(AppClosing.Token);
         _scan = scan;
         int generation = ++_generation;
-        if (reset)
+        bool changedScope = !string.Equals(_scanPath, path, StringComparison.OrdinalIgnoreCase);
+        lock (_gate)
         {
-            lock (_gate)
-            {
-                _trail.Clear();
-                _loaded.Clear();
-                _seen.Clear();
-                _root = new FolderScan.Node { Name = "This PC", FullPath = "", IsFolder = true };
-                _log.Clear();
-                _log.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} Folder scan started");
-            }
-            _displayed = [];
-            FolderList.ItemsSource = null;
-            _renderedFolderCount = -1;
-        }
-        else if (_root is null)
-        {
+            _scanPath = path;
+            _trail.Clear();
+            _loaded.Clear();
+            _scopeChildren.Clear();
+            _seen.Clear();
+            _skipped = 0;
             _root = new FolderScan.Node { Name = "This PC", FullPath = "", IsFolder = true };
+            _log.Clear();
+            _log.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} Scanning {path ?? "This PC"}");
         }
+        _displayed = [];
+        FolderList.ItemsSource = null;
+        if (changedScope) SearchBox.Text = "";
+        _renderedFolderCount = -1;
         Progress.IsIndeterminate = true;
         _scanning = true;
         if (IsLoaded)
             _refresh.Start();
-        ScanNote.Visibility = Visibility.Visible;
-        if (!_background)
-        {
-            StatusText.Text = reset ? "Looking for drives" : "Scanning";
-        }
-        if (reset)
-        {
-            ShowRows();
-            RefreshLog();
-        }
+        StatusText.Text = path is null ? "Looking for drives" : "Scanning folder";
+        UpdateScanControls();
+        ShowRows();
+        RefreshLog();
         try
         {
-            await Task.Run(() => ScanDrives(scan.Token, generation), scan.Token);
+            await Task.Run(() => ScanScope(path, scan.Token, generation), scan.Token);
             if (AppClosing.Started) return;
             Note(generation, "Scan finished");
             if (generation == _generation && _page is { } finished)
-            {
                 finished.StatusText.Text = "Scan finished";
-                _background = false;
-                finished.ShowBackgroundButton();
-            }
         }
         catch (OperationCanceledException)
         {
             if (AppClosing.Started) return;
             Note(generation, "Scan cancelled");
             if (generation == _generation && _page is { } cancelled)
-            {
-                cancelled.StatusText.Text = _stoppedByToggle ? "Background scan off" : "Scan cancelled";
-                _background = false;
-                cancelled.ShowBackgroundButton();
-            }
+                cancelled.StatusText.Text = "Scan cancelled. Results may be incomplete.";
         }
         catch (Exception error)
         {
@@ -272,7 +303,7 @@ public sealed partial class FoldersPage : Page
             Note(generation, $"Scan stopped: {error.GetType().Name}: {error.Message}");
             if (generation == _generation && _page is { } stopped)
             {
-                stopped.StatusText.Text = "Scan stopped. Open Scan log for the reason.";
+                stopped.StatusText.Text = $"Scan stopped. {error.Message}";
             }
         }
         finally
@@ -281,12 +312,11 @@ public sealed partial class FoldersPage : Page
             {
                 _scanning = false;
                 _background = false;
-                _stoppedByToggle = false;
                 if (_page is { } page)
                 {
                     page._refresh.Stop();
                     page.Progress.IsIndeterminate = false;
-                    page.ScanNote.Visibility = Visibility.Collapsed;
+                    page.UpdateScanControls();
                     page.WriteLog();
                     page.ShowRows(resetLimit: false);
                     page.RefreshLog();
@@ -298,19 +328,27 @@ public sealed partial class FoldersPage : Page
         }
     }
 
-    private void ScanDrives(CancellationToken cancel, int generation)
+    private void ScanScope(string? path, CancellationToken cancel, int generation)
     {
+        if (path is not null)
+        {
+            FolderScan.ValidateSelectedFolder(path);
+            DriveInfo? drive = IsDriveRoot(path) && Path.GetPathRoot(path)?.Length == 3 ? new DriveInfo(path) : null;
+            ReadScope(path, drive, cancel, generation, scoped: true);
+            return;
+        }
+
         foreach (DriveInfo drive in DriveInfo.GetDrives())
         {
             cancel.ThrowIfCancellationRequested();
             if (drive.DriveType is DriveType.Network or DriveType.CDRom or DriveType.NoRootDirectory)
             {
-                Note(generation, $"{drive.Name} skipped ({drive.DriveType})");
+                RecordSkippedDrive(generation, $"{drive.Name} skipped ({drive.DriveType})");
                 continue;
             }
             if (!drive.IsReady)
             {
-                Note(generation, $"{drive.Name} skipped (not ready)");
+                RecordSkippedDrive(generation, $"{drive.Name} skipped (not ready)");
                 continue;
             }
             try
@@ -322,30 +360,72 @@ public sealed partial class FoldersPage : Page
                 Note(generation, $"{drive.Name} size could not be read: {error.Message}");
             }
 
-            FolderScan.Result scan = FolderScan.Read(
-                drive.RootDirectory.FullName,
-                cancel,
-                path => ReportProgress(generation, path),
-                folder => QueueFolder(generation, folder));
-            lock (_gate)
+            ReadScope(drive.RootDirectory.FullName, drive, cancel, generation, scoped: false);
+        }
+    }
+
+    private void ReadScope(string root, DriveInfo? drive, CancellationToken cancel, int generation, bool scoped)
+    {
+        FolderScan.Result? scan = null;
+        if (App.IsAdministrator && drive?.DriveType == DriveType.Fixed)
+        {
+            try
             {
-                if (generation != _generation || _root is null)
+                if (drive.DriveFormat.Equals("NTFS", StringComparison.OrdinalIgnoreCase))
                 {
-                    return;
+                    scan = FolderScan.TryReadNtfs(root, cancel, status => ReportProgress(generation, status),
+                        folder => QueueFolder(generation, folder), out string? unavailable);
+                    if (unavailable is not null)
+                        Note(generation, $"{root} fast NTFS scan unavailable: {unavailable}. Using directory scan.");
                 }
-                _log.AddRange(scan.Log);
-                _log.Add($"{DateTime.Now:HH:mm:ss} {drive.Name} counted {scan.Root.Size} bytes, {scan.FolderCount} folders, {scan.FileCount} files, {scan.Skipped} skipped");
             }
-            Post(() =>
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                if (generation != _generation || _page is not { } page)
-                {
-                    return;
-                }
-                page.StatusText.Text = $"Finished {drive.Name}.";
-                page.WriteLog();
-                page.RefreshLog();
-            });
+                Note(generation, $"{root} file system could not be read: {error.Message}");
+            }
+        }
+        if (scan is not null && scoped)
+        {
+            foreach (FolderScan.Node child in scan.Root.Children)
+            {
+                cancel.ThrowIfCancellationRequested();
+                QueueChild(generation, child);
+            }
+        }
+        scan ??= FolderScan.Read(root, cancel, path => ReportProgress(generation, path), folder => QueueFolder(generation, folder),
+            scoped ? child => QueueChild(generation, child) : null);
+        lock (_gate)
+        {
+            if (generation != _generation) return;
+            _log.AddRange(scan.Log);
+            _skipped += scan.Skipped;
+        }
+        Post(() =>
+        {
+            if (generation != _generation || _page is not { } page) return;
+            page.StatusText.Text = $"Finished {root}";
+            page.UpdateScanControls();
+            page.RefreshLog();
+        });
+    }
+
+    private void RecordSkippedDrive(int generation, string message)
+    {
+        lock (_gate)
+        {
+            if (generation != _generation) return;
+            _log.Add($"{DateTime.Now:HH:mm:ss} {message}");
+            _skipped++;
+        }
+    }
+
+    private void QueueChild(int generation, FolderScan.Node child)
+    {
+        lock (_gate)
+        {
+            if (generation != _generation || _root is null) return;
+            _scopeChildren.Add(child);
+            _root.Size += child.Size;
         }
     }
 
@@ -357,12 +437,12 @@ public sealed partial class FoldersPage : Page
             {
                 return;
             }
-            if (!_seen.Add(folder.FullPath))
+            if (string.Equals(folder.FullPath, _scanPath, StringComparison.OrdinalIgnoreCase) || !_seen.Add(folder.FullPath))
             {
                 return;
             }
             _loaded.Add(folder);
-            if (IsDriveRoot(folder.FullPath))
+            if (_scanPath is null && IsDriveRoot(folder.FullPath))
             {
                 _root.Size += folder.Size;
             }
@@ -374,7 +454,7 @@ public sealed partial class FoldersPage : Page
         if (AppClosing.Started || !_scanning || _query is not null || _trail.Count != 0)
             return;
         int available;
-        lock (_gate) available = _loaded.Count;
+        lock (_gate) available = _loaded.Count + _scopeChildren.Count;
         if (available != _renderedFolderCount)
             ShowRows(resetLimit: false);
     }
@@ -445,11 +525,15 @@ public sealed partial class FoldersPage : Page
             int generation = _generation;
             FolderScan.Node[] completed = [];
             ulong size = scope?.Size ?? 0;
+            int published = 0;
             if (scope is null)
             {
                 lock (_gate)
                 {
-                    completed = _loaded.ToArray();
+                    published = _loaded.Count + _scopeChildren.Count;
+                    completed = _scanPath is null ? _loaded.ToArray()
+                        : filter.Length == 0 ? _scopeChildren.ToArray()
+                        : _loaded.Concat(_scopeChildren.Where(child => !child.IsFolder)).ToArray();
                     size = _root?.Size ?? 0;
                 }
             }
@@ -460,7 +544,7 @@ public sealed partial class FoldersPage : Page
                 return;
 
             if (scope is null)
-                _renderedFolderCount = completed.Length;
+                _renderedFolderCount = published;
             if (!_displayed.SequenceEqual(rows.Nodes))
             {
                 FolderScan.Node? selected = (FolderList.SelectedItem as FolderRowViewModel)?.Node;
@@ -471,7 +555,7 @@ public sealed partial class FoldersPage : Page
                 _displayed = rows.Nodes;
             }
 
-            LocationText.Text = scope?.FullPath ?? "This PC";
+            LocationText.Text = scope?.FullPath ?? _scanPath ?? "This PC";
             CountText.Text = rows.Nodes.Length < rows.Total
                 ? $"Showing {rows.Nodes.Length:N0} of {rows.Total:N0} items"
                 : $"{rows.Total:N0} {(rows.Total == 1 ? "item" : "items")}";
@@ -479,9 +563,11 @@ public sealed partial class FoldersPage : Page
                 CountText.Text += $" \u00b7 {Ui.Size(size)}";
             ShowMoreButton.Visibility = rows.Nodes.Length < rows.Total ? Visibility.Visible : Visibility.Collapsed;
             BackButton.IsEnabled = scope is not null;
+            UpdateSelectionControls();
             NameSort.Content = Header(FolderScan.Column.Name, "Name");
             PathSort.Content = Header(FolderScan.Column.Path, "Path");
             SizeSort.Content = Header(FolderScan.Column.Size, "Size");
+            AllocatedSort.Content = Header(FolderScan.Column.Allocated, "Size on disk");
         }
         catch (OperationCanceledException) when (query.IsCancellationRequested)
         {

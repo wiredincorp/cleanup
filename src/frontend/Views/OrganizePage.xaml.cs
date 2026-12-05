@@ -129,6 +129,13 @@ public sealed partial class OrganizePage : Page
         catch (Exception error) { Show(InfoBarSeverity.Error, "Couldn't read the dropped folder", error.Message); }
     }
 
+    internal Task OpenFolderFromScanAsync(string path)
+    {
+        if (!_busy && !_choosingFolder) return OpenFolderAsync(path);
+        Show(InfoBarSeverity.Informational, "Organize is busy", "Finish the current operation before reviewing another folder.");
+        return Task.CompletedTask;
+    }
+
     private async Task OpenFolderAsync(string path)
     {
         if (_busy) return;

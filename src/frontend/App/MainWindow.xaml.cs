@@ -27,6 +27,7 @@ public sealed partial class MainWindow : Window
     // The page fading out for the navigation in progress, and a counter so that the newest request wins.
     private UIElement? _leaving;
     private int _navigation;
+    private bool _selectingPreview;
 
     public MainWindow()
     {
@@ -210,7 +211,7 @@ public sealed partial class MainWindow : Window
 
     private void OnNavigationSelectionChanged(object sender, SelectionChangedEventArgs args)
     {
-        if (args.AddedItems.FirstOrDefault() is not ListViewItem item) return;
+        if (_selectingPreview || args.AddedItems.FirstOrDefault() is not ListViewItem item) return;
         SettingsNav.SelectedIndex = -1;
         Navigate((item.Tag as string) switch
         {
@@ -239,6 +240,32 @@ public sealed partial class MainWindow : Window
     }
 
     private async void Navigate(Type page) => await NavigateAsync(page);
+
+    internal async Task OpenFolderPreviewAsync(string destination, string path)
+    {
+        Type page = destination switch
+        {
+            "organize" => typeof(OrganizePage),
+            "photos" => typeof(PhotosPage),
+            "videos" => typeof(VideosPage),
+            _ => throw new ArgumentOutOfRangeException(nameof(destination)),
+        };
+        ListViewItem item = Nav.Items.OfType<ListViewItem>().First(row => Equals(row.Tag, destination));
+        SettingsNav.SelectedIndex = -1;
+        _selectingPreview = true;
+        try { Nav.SelectedItem = item; }
+        finally { _selectingPreview = false; }
+
+        int navigation = _navigation + 1;
+        await NavigateAsync(page);
+        if (AppClosing.Started || navigation != _navigation || ContentFrame.CurrentSourcePageType != page) return;
+        switch (ContentFrame.Content)
+        {
+            case OrganizePage organize: await organize.OpenFolderFromScanAsync(path); break;
+            case PhotosPage photos: await photos.OpenFolderFromScanAsync(path); break;
+            case VideosPage videos: await videos.OpenFolderFromScanAsync(path); break;
+        }
+    }
 
     private async Task NavigateAsync(Type page)
     {

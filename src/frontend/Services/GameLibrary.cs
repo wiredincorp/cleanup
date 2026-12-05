@@ -11,10 +11,10 @@ namespace Cleanup.Services;
 internal sealed record GameEntry(AppRecord Record, LaunchTarget Launch);
 
 /// <summary>
-/// Finds games without changing anything: Steam and Epic Games libraries, and the games of emulators installed in the
+/// Finds games without changing anything: launcher libraries and the games of emulators installed in the
 /// folders the user chose. Each source is read on its own, so one unreadable library never hides the others.
 /// </summary>
-internal static class GameLibrary
+internal static partial class GameLibrary
 {
     private static readonly TimeSpan FolderLimit = TimeSpan.FromSeconds(30);
     private const int MaxFolderDepth = 6;
@@ -34,8 +34,8 @@ internal static class GameLibrary
     private static readonly EmulatorSpec[] Specs =
     [
         new("RPCS3", "PlayStation 3", ["rpcs3.exe"], [".iso"]),
-        new("Dolphin", "GameCube and Wii", ["Dolphin.exe"], [".iso", ".gcm", ".wbfs", ".rvz", ".gcz", ".ciso", ".wad"]),
-        new("DuckStation", "PlayStation", ["duckstation*.exe"], [".cue", ".chd", ".pbp"]),
+        new("Dolphin", "GameCube and Wii", ["Dolphin.exe"], [".iso", ".gcm", ".wbfs", ".rvz", ".wia", ".gcz", ".ciso", ".wad"]),
+        new("DuckStation", "PlayStation", ["duckstation*.exe"], [".iso", ".cue", ".chd", ".pbp"]),
         new("PCSX2", "PlayStation 2", ["pcsx2*.exe"], [".iso", ".chd", ".cso"]),
         new("Cemu", "Wii U", ["Cemu.exe"], [".wud", ".wux"]),
         new("Switch emulator", "Nintendo Switch", ["suyu.exe", "yuzu.exe", "eden.exe", "sudachi.exe", "citron.exe", "Ryujinx.exe"], [".nsp", ".xci"]),
@@ -81,8 +81,10 @@ internal static class GameLibrary
     private static List<GameEntry> ScanAll(IReadOnlyList<AppRecord> installed, IReadOnlyList<string> folders, CancellationToken cancellation)
     {
         var games = new List<GameEntry>();
-        games.AddRange(Safely(() => ScanSteam(cancellation)));
+        games.AddRange(Safely(() => ScanSteam(installed, cancellation)));
         games.AddRange(Safely(() => ScanEpic(cancellation)));
+        games.AddRange(Safely(() => ScanGog(installed, cancellation)));
+        games.AddRange(Safely(() => ScanXbox(installed, cancellation)));
 
         // A folder on a network share can stall, so each walk gets a time limit.
         var findings = new List<FolderFindings>();
@@ -98,7 +100,7 @@ internal static class GameLibrary
 
         List<EmulatorInstance> emulators = FindEmulators(installed, findings);
         games.AddRange(Safely(() => Rpcs3Titles(emulators, cancellation)));
-        games.AddRange(Safely(() => GameFiles(findings, emulators)));
+        games.AddRange(Safely(() => GameFiles(findings, emulators, cancellation)));
 
         // The same game can be reached twice, such as with two copies of one emulator. The first one found is kept.
         cancellation.ThrowIfCancellationRequested();
@@ -120,10 +122,19 @@ internal static class GameLibrary
 
     // ---- Steam -----------------------------------------------------------
 
-    private static IEnumerable<GameEntry> ScanSteam(CancellationToken cancellation)
+    private static IEnumerable<GameEntry> ScanSteam(IReadOnlyList<AppRecord> installed, CancellationToken cancellation)
     {
         string? steam = SteamRoot();
         if (steam is null) yield break;
+
+        var icons = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (AppRecord app in installed)
+        {
+            string key = Path.GetFileName(app.RegistryKey) ?? "";
+            if (key.StartsWith("Steam App ", StringComparison.OrdinalIgnoreCase)
+                && IconLoader.ResolvePath(app) is { } icon)
+                icons.TryAdd(key[10..], icon);
+        }
 
         // Games can live in several libraries, listed in libraryfolders.vdf.
         var libraries = new List<string> { steam };
@@ -149,7 +160,7 @@ internal static class GameLibrary
             foreach (string manifest in Directory.EnumerateFiles(steamApps, "appmanifest_*.acf"))
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (ReadSteamManifest(manifest, steamApps) is { } game) yield return game;
+                if (ReadSteamManifest(manifest, steam, steamApps, icons) is { } game) yield return game;
             }
         }
     }
@@ -167,14 +178,17 @@ internal static class GameLibrary
         return path is not null && Directory.Exists(path) ? path : null;
     }
 
-    private static GameEntry? ReadSteamManifest(string file, string steamApps)
+    private static GameEntry? ReadSteamManifest(string file, string steam, string steamApps, IReadOnlyDictionary<string, string> icons)
     {
         try
         {
             if (KeyValues.Parse(BoundedMetadata.ReadText(file)).GetValueOrDefault("AppState") is not Dictionary<string, object> state) return null;
             string appId = Text(state, "appid");
             string name = Text(state, "name");
-            if (appId.Length == 0 || name.Length == 0 || IsSteamTool(appId, name)) return null;
+            if (!uint.TryParse(appId, NumberStyles.None, CultureInfo.InvariantCulture, out _)
+                || name.Length == 0 || IsSteamTool(appId, name)) return null;
+            string build = Text(state, "buildid");
+            string iconBase = Path.Combine(steam, "appcache", "librarycache", appId + "_icon");
 
             return new GameEntry(new AppRecord
             {
@@ -184,9 +198,13 @@ internal static class GameLibrary
                 Technology = "steam",
                 Scope = "currentUser",
                 InstallLocation = Path.Combine(steamApps, "common", Text(state, "installdir")),
-                InstallDate = UnixDate(Text(state, "LastUpdated")),
+                LastUpdated = UnixInstant(Text(state, "LastUpdated")),
                 LastRun = UnixInstant(Text(state, "LastPlayed")),
+                Version = uint.TryParse(build, NumberStyles.None, CultureInfo.InvariantCulture, out uint buildId) && buildId > 0 ? $"Build {buildId}" : null,
                 EstimatedSizeBytes = UnsignedOrNull(Text(state, "SizeOnDisk")),
+                InstallSource = "Steam library",
+                IconSource = icons.GetValueOrDefault(appId),
+                ArtworkStem = iconBase,
                 Uninstall = new UninstallMethodInfo { Kind = "notAvailable", Reason = "Uninstall this game from Steam's library." },
             }, new LaunchTarget(LaunchKind.Uri, $"steam://rungameid/{appId}"));
         }
@@ -231,7 +249,7 @@ internal static class GameLibrary
                 return null;
             }
 
-            string executable = Path.Combine(location, Json(item, "LaunchExecutable"));
+            string? executable = GameInstallMetadata.InstalledFile(location, Json(item, "LaunchExecutable"));
             ulong? size = item.TryGetProperty("InstallSize", out JsonElement value) && value.TryGetUInt64(out ulong bytes) && bytes > 0 ? bytes : null;
             return new GameEntry(new AppRecord
             {
@@ -241,8 +259,10 @@ internal static class GameLibrary
                 Technology = "epic",
                 Scope = "currentUser",
                 InstallLocation = location,
+                Version = Json(item, "AppVersionString") is { Length: > 0 } version ? version : null,
                 EstimatedSizeBytes = size,
-                IconSource = File.Exists(executable) ? executable : null,
+                InstallSource = "Epic Games Launcher manifest",
+                IconSource = executable,
                 Uninstall = new UninstallMethodInfo { Kind = "notAvailable", Reason = "Uninstall this game from the Epic Games Launcher." },
             }, new LaunchTarget(LaunchKind.Uri, $"com.epicgames.launcher://apps/{Uri.EscapeDataString(appName)}?action=launch&silent=true"));
         }
@@ -371,62 +391,117 @@ internal static class GameLibrary
         }
 
         string icon = Path.Combine(title, "ICON0.PNG");
+        ParamSfo.Metadata? metadata = ParamSfo.Read(Path.Combine(title, "PARAM.SFO"));
         return new GameEntry(new AppRecord
         {
             Id = "rpcs3:" + id,
-            DisplayName = ParamSfo.ReadTitle(Path.Combine(title, "PARAM.SFO")) ?? id,
+            DisplayName = metadata?.Title ?? id,
+            Version = metadata?.Version,
             Publisher = $"PlayStation 3 · {emulator.Spec.Name}",
             Technology = "emulator",
             Scope = "currentUser",
             InstallLocation = title,
             IconSource = File.Exists(icon) ? icon : null,
+            FallbackIconSource = emulator.Program,
+            GameFile = eboot,
+            GameIdentifier = id,
             Uninstall = new UninstallMethodInfo { Kind = "notAvailable", Reason = "Installed PS3 games are removed inside RPCS3. Deleting the title's folder under dev_hdd0 also removes it." },
         }, new LaunchTarget(LaunchKind.Program, emulator.Program, $"\"{eboot}\"", Path.GetDirectoryName(emulator.Program)));
     }
 
-    /// <summary>Game files each attributed to one emulator: the one installed in the file's own folder, or the only one that opens that type.</summary>
-    private static IEnumerable<GameEntry> GameFiles(IReadOnlyList<FolderFindings> findings, IReadOnlyList<EmulatorInstance> emulators)
+    private sealed record EmulatorLibrary(string[] Covers, IReadOnlyDictionary<string, EmulatorMetadata.Title> Titles);
+
+    private static IEnumerable<GameEntry> GameFiles(IReadOnlyList<FolderFindings> findings,
+        IReadOnlyList<EmulatorInstance> emulators, CancellationToken cancellation)
     {
+        var libraries = new Dictionary<string, EmulatorLibrary>(StringComparer.OrdinalIgnoreCase);
         foreach (FolderFindings found in findings)
         {
             foreach (string file in found.GameFiles)
             {
-                if (OwnerOf(file, emulators) is { } owner && FileGame(owner, file) is { } game) yield return game;
+                cancellation.ThrowIfCancellationRequested();
+                if (FindFileGame(file, emulators, libraries, cancellation) is { } game) yield return game;
             }
         }
     }
 
-    private static EmulatorInstance? OwnerOf(string file, IReadOnlyList<EmulatorInstance> emulators)
+    private static GameEntry? FindFileGame(string file, IReadOnlyList<EmulatorInstance> emulators,
+        Dictionary<string, EmulatorLibrary> libraries, CancellationToken cancellation)
     {
         string extension = Path.GetExtension(file);
         EmulatorInstance[] candidates = emulators.Where(instance => instance.Spec.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase)).ToArray();
         if (candidates.Length == 0) return null;
 
-        string separator = Path.DirectorySeparatorChar.ToString();
-        EmulatorInstance? home = candidates
-            .Where(instance => file.StartsWith(instance.Home + separator, StringComparison.OrdinalIgnoreCase))
+        EmulatorMetadata.Disc? disc = candidates.Any(instance => EmulatorMetadata.Supports(instance.Spec.Name))
+            ? EmulatorMetadata.ReadDisc(file) : null;
+        if (disc is not null)
+            candidates = candidates.Where(instance => instance.Spec.Name == disc.Emulator).ToArray();
+        else if (extension.Equals(".iso", StringComparison.OrdinalIgnoreCase))
+            candidates = candidates.Where(instance => instance.Spec.Name != "DuckStation").ToArray();
+
+        EmulatorLibrary Library(EmulatorInstance instance)
+        {
+            if (!libraries.TryGetValue(instance.Program, out EmulatorLibrary? library))
+            {
+                library = ReadEmulatorLibrary(instance, cancellation);
+                libraries.Add(instance.Program, library);
+            }
+            return library;
+        }
+
+        string? serial = disc?.Id;
+        if (disc is null && extension.Equals(".chd", StringComparison.OrdinalIgnoreCase))
+        {
+            var matches = candidates.Where(instance => EmulatorMetadata.Supports(instance.Spec.Name))
+                .Select(instance => (Instance: instance, Id: EmulatorMetadata.SerialInFileName(file, Library(instance).Titles)))
+                .Where(match => match.Id is not null).ToArray();
+            if (matches.Select(match => match.Instance.Spec.Name).Distinct().Count() == 1)
+            {
+                serial = matches[0].Id;
+                candidates = matches.Select(match => match.Instance).ToArray();
+            }
+        }
+
+        if (candidates.Length == 0) return null;
+        EmulatorInstance? owner = candidates
+            .Where(instance => Path.GetRelativePath(instance.Home, file) is { } relative
+                && !Path.IsPathRooted(relative) && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             .OrderByDescending(instance => instance.Home.Length)
             .FirstOrDefault();
-        if (home is not null) return home;
+        if (owner is null && candidates.Select(candidate => candidate.Spec.Name).Distinct().Count() == 1)
+            owner = candidates[0];
+        if (owner is null) return null;
 
-        // Outside every emulator's folder, only a file type that a single kind of emulator opens is attributed.
-        return candidates.Select(candidate => candidate.Spec.Name).Distinct().Count() == 1 ? candidates[0] : null;
-    }
-
-    private static GameEntry? FileGame(EmulatorInstance owner, string file)
-    {
+        string filename = Path.GetFileNameWithoutExtension(file);
+        EmulatorMetadata.Title? title = null;
+        string? artwork = null;
+        if (EmulatorMetadata.Supports(owner.Spec.Name))
+        {
+            EmulatorLibrary library = Library(owner);
+            if (serial is not null) title = library.Titles.GetValueOrDefault(serial);
+            artwork = owner.Spec.Name == "Dolphin"
+                ? GameInstallMetadata.InstalledFile(Path.GetDirectoryName(file)!, filename + ".cover.png")
+                : null;
+            if (library.Covers.Length > 0)
+                artwork ??= EmulatorMetadata.FindCover(library.Covers, serial, filename, title?.Name ?? disc?.Title);
+        }
         try
         {
             return new GameEntry(new AppRecord
             {
                 Id = "emu:" + file,
-                DisplayName = CleanName(Path.GetFileNameWithoutExtension(file)),
-                Publisher = $"{owner.Spec.Platform} · {owner.Spec.Name}",
+                DisplayName = title?.Name ?? disc?.Title ?? CleanName(filename),
+                Publisher = $"{disc?.Platform ?? owner.Spec.Platform} · {owner.Spec.Name}",
                 Technology = "emulator",
                 Scope = "currentUser",
                 InstallLocation = Path.GetDirectoryName(file),
                 EstimatedSizeBytes = (ulong)new FileInfo(file).Length,
-                IconSource = owner.Program,
+                FallbackIconSource = owner.Program,
+                ArtworkStem = Path.Combine(Path.GetDirectoryName(file)!, filename),
+                ArtworkPath = artwork,
+                GameFile = file,
+                GameIdentifier = serial,
+                GameRegion = title?.Region ?? disc?.Region,
                 Uninstall = new UninstallMethodInfo { Kind = "notAvailable", Reason = "Game files are kept. Delete the file yourself, or use Open install location." },
             }, new LaunchTarget(LaunchKind.Program, owner.Program, ArgumentsFor(owner, file), Path.GetDirectoryName(owner.Program)));
         }
@@ -434,6 +509,33 @@ internal static class GameLibrary
         {
             return null;
         }
+    }
+
+    private static EmulatorLibrary ReadEmulatorLibrary(EmulatorInstance instance, CancellationToken cancellation)
+    {
+        string program = Path.GetDirectoryName(instance.Program)!;
+        string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        string localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string[] userFolders = instance.Spec.Name switch
+        {
+            "Dolphin" => [Path.Combine(program, "User"), Path.Combine(appData, "Dolphin Emulator"), Path.Combine(documents, "Dolphin Emulator")],
+            "DuckStation" => [program, Path.Combine(documents, "DuckStation"), Path.Combine(localData, "DuckStation")],
+            _ => [program, Path.Combine(documents, "PCSX2")],
+        };
+        string[] covers = userFolders.Where(Path.IsPathFullyQualified).Select(folder => Path.Combine(folder,
+                instance.Spec.Name == "Dolphin" ? Path.Combine("Cache", "GameCovers") : "covers"))
+            .Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        string? filename = instance.Spec.Name switch
+        {
+            "PCSX2" => "GameIndex.yaml",
+            "DuckStation" => "gamedb.yaml",
+            _ => null,
+        };
+        var titles = filename is not null
+            ? EmulatorMetadata.ReadCatalog(Path.Combine(program, "resources", filename), cancellation)
+            : new Dictionary<string, EmulatorMetadata.Title>();
+        return new EmulatorLibrary(covers, titles);
     }
 
     /// <summary>The command line each emulator family expects for opening one game file.</summary>
@@ -464,11 +566,8 @@ internal static class GameLibrary
 
     private static string Text(Dictionary<string, object> values, string key) => values.GetValueOrDefault(key) as string ?? "";
 
-    private static string? UnixDate(string seconds) =>
-        UnixInstant(seconds)?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
     private static DateTime? UnixInstant(string seconds) =>
-        long.TryParse(seconds, NumberStyles.Integer, CultureInfo.InvariantCulture, out long unix) && unix > 0
+        long.TryParse(seconds, NumberStyles.Integer, CultureInfo.InvariantCulture, out long unix) && unix is > 0 and <= 253_402_214_399
             ? DateTimeOffset.FromUnixTimeSeconds(unix).LocalDateTime
             : null;
 

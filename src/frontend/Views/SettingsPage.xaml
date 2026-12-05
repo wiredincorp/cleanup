@@ -99,7 +99,7 @@
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <StackPanel>
                     <TextBlock Text="Emulator and game folders" />
-                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="Steam and Epic Games are found automatically. Add the folder that holds your emulators. Each folder is searched for the emulators it contains and for the game files they open." />
+                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="Installed Steam, Epic Games, GOG, and Xbox games are found automatically. Add folders to find emulators and their game files." />
                 </StackPanel>
                 <ListView x:Name="GameFolderList" Grid.Row="1" MaxHeight="180" SelectionMode="Single" AutomationProperties.Name="Emulator and game folders" />
                 <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">

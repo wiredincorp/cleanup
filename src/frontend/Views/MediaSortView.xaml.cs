@@ -183,6 +183,13 @@ public sealed partial class MediaSortView : UserControl
         if (!string.IsNullOrEmpty(path)) await OpenFolderAsync(path);
     }
 
+    internal Task OpenFolderFromScanAsync(string path)
+    {
+        if (!_busy && !_choosingFolder && !_dialogOpen) return OpenFolderAsync(path);
+        Show(InfoBarSeverity.Informational, "Media sorting is busy", "Finish the current operation before reviewing another folder.");
+        return Task.CompletedTask;
+    }
+
     private async Task OpenFolderAsync(string path)
     {
         if (_busy || _dialogOpen) return;
