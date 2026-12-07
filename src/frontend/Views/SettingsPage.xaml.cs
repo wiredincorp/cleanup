@@ -255,6 +255,8 @@ public sealed partial class SettingsPage : Page
 
     private void OnCreditsClick(object sender, RoutedEventArgs e) => (App.MainWindow as MainWindow)?.OpenCredits();
 
+    private void OnShowTourClick(object sender, RoutedEventArgs e) => (App.MainWindow as MainWindow)?.ShowOnboarding();
+
     private void OnApplyAccentClick(object sender, RoutedEventArgs e)
     {
         if (AccentService.ParseHex(AccentHexBox.Text.Trim()) is not { } color)

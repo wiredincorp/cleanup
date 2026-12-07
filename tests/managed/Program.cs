@@ -292,4 +292,18 @@ Check("disk usage analysis computes largest files, file types, and squarified tr
     }
     finally { Directory.Delete(root, recursive: true); }
 });
+Check("the welcome tour opens on first launch only, never in automated runs, and can be forced", () => {
+    Assert(OnboardingLaunch.ShouldShow(["Cleanup.exe"], completed: false));
+    Assert(!OnboardingLaunch.ShouldShow(["Cleanup.exe"], completed: true));
+    foreach (string[] automated in (string[][])[
+        ["Cleanup.exe", "--selftest", "--report", "r.json", "--fixture-dir", "f"],
+        ["Cleanup.exe", "--ui-smoke", "--report", "r.json", "--local-app-data-root", "p", "--fixture-dir", "f"],
+        ["Cleanup.exe", "--performance-audit"],
+        ["Cleanup.exe", "--PERFORMANCE-AUDIT", "--local-app-data-root", "p"],
+        ["Cleanup.exe", "--local-app-data-root", "p"]])
+        Assert(!OnboardingLaunch.ShouldShow(automated, completed: false));
+    Assert(OnboardingLaunch.ShouldShow(["Cleanup.exe", "--performance-audit", "--local-app-data-root", "p", "--show-onboarding"], completed: true));
+    Assert(!OnboardingLaunch.ShouldShow(["Cleanup.exe", "--no-onboarding"], completed: false));
+    Assert(!OnboardingLaunch.ShouldShow(["Cleanup.exe", "--no-onboarding", "--show-onboarding"], completed: false));
+});
 Console.WriteLine($"{passed} managed regression checks passed.");

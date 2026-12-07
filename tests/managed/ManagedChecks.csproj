@@ -20,5 +20,6 @@
     <Compile Include="../../src/frontend/Services/GameInstallMetadata.cs" Link="GameInstallMetadata.cs" />
     <Compile Include="../../src/frontend/Services/MediaLibraryScanner.cs" Link="MediaLibraryScanner.cs" />
     <Compile Include="../../src/frontend/Services/DiskUsageAnalysis.cs" Link="DiskUsageAnalysis.cs" />
+    <Compile Include="../../src/frontend/Services/OnboardingLaunch.cs" Link="OnboardingLaunch.cs" />
   </ItemGroup>
 </Project>

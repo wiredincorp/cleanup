@@ -135,6 +135,8 @@ public partial class App : Application
         // The feasibility window is only used by the automated test harness.
         MainWindow = options.Enabled ? new FeasibilityWindow(options) : new MainWindow();
         if (options.UiSmoke && MainWindow is MainWindow normal) normal.ConfigureReleaseSmoke(options);
+        if (MainWindow is MainWindow touring && OnboardingLaunch.ShouldShow(Environment.GetCommandLineArgs(), SettingsService.Current.OnboardingCompleted))
+            touring.ShowOnboardingWhenLoaded();
         PerformanceAudit.Mark("windowBuilt");
         MainWindow.Activate();
         PerformanceAudit.Mark("activated");

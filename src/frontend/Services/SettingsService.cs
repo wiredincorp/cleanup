@@ -35,6 +35,9 @@ public sealed class AppSettings
     /// <summary>When true, the next launch asks Windows to start cleanup as administrator.</summary>
     public bool RunAsAdministrator { get; set; }
 
+    /// <summary>Set once the welcome tour is finished or skipped, so it opens only on the first launch.</summary>
+    public bool OnboardingCompleted { get; set; }
+
     /// <summary>When false, the Windows accent color is used and followed live.</summary>
     public bool UseCustomAccent { get; set; }
 
