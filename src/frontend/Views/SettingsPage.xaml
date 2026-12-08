@@ -293,6 +293,21 @@
                 <ToggleSwitch x:Name="AutoUpdateToggle" Grid.Column="2" Width="40" MinWidth="0" HorizontalAlignment="Right" VerticalAlignment="Center"
                               OnContent="" OffContent="" AutomationProperties.Name="Check for updates at launch" Toggled="OnAutoUpdateToggled" />
             </Grid>
+
+            <Grid Style="{StaticResource SettingCardStyle}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <FontIcon VerticalAlignment="Center" Glyph="&#xE768;" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="Show the welcome tour again" />
+                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="A short, animated look at each part of cleanup. It opened the first time cleanup started." />
+                </StackPanel>
+                <Button x:Name="ShowTourButton" Grid.Column="2" Content="Show tour" VerticalAlignment="Center" Click="OnShowTourClick"
+                        AutomationProperties.Name="Show the welcome tour again" />
+            </Grid>
         </StackPanel>
     </ScrollViewer>
 </Page>

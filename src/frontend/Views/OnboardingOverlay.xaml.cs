@@ -24,7 +24,7 @@ namespace Cleanup.Views;
 public sealed partial class OnboardingOverlay : UserControl
 {
     /// <summary>The disk analyzer's name in the sidebar. Change it here when the section is renamed.</summary>
-    internal const string DiskAnalyzerSection = "Folders";
+    internal const string DiskAnalyzerSection = "Disk analyzer";
 
     private sealed record Step(string Section, string SectionGlyph, string Heading, string Body, string[] Points, string[] Satellites);
 
@@ -42,16 +42,16 @@ public sealed partial class OnboardingOverlay : UserControl
             "See every installed app with its size, install date and last use. Remove several at once, then review what they left behind.",
             ["Sort by size, date or drive", "Remove several apps in one go", "Review leftovers after a removal"],
             ["", "", "", ""]),
-        new("Organize · Photos · Videos", "", "Tidy folders, photos and videos",
-            "Preview how a folder will be sorted before anything moves. Photos and Videos show your media in a gallery and sort it by the date it was taken.",
-            ["Preview every move first", "Sort into year, month or day folders", "Undo any move from History"],
+        new("Organize","", "Tidy folders, photos and videos",
+            "Organize has three tabs. Files previews how a folder will be sorted before anything moves; Photos and Videos show your media in a gallery and sort it by the date it was taken.",
+            ["Switch tabs with Ctrl+1, 2 and 3", "Sort into year, month or day folders", "Undo any move from History"],
             ["", "", "", ""]),
         new(DiskAnalyzerSection, "", "Find what fills your drives",
-            "Scan this PC, a drive or a folder to see which folders take the most space, then open them to look closer.",
-            ["Biggest folders first", "Search by name or path", "Keep scanning in the background"],
+            "Scan this PC, a drive or a folder to see what takes the most space, as a list or a map of blocks sized by space used.",
+            ["Biggest folders and files first", "See which file types use the most space", "Keep scanning in the background"],
             ["", "", "", ""]),
         new("History", "", "Every change in one place",
-            "History lists app removals, leftover cleanups and file moves. Sorting done in Organize, Photos or Videos can be undone here.",
+            "History lists app removals, leftover cleanups and file moves. Sorting done in any Organize tab can be undone here.",
             ["Filter by type or status", "Undo file moves", "See exactly what changed"],
             ["", "", "", ""]),
         new("Settings", "", "Make it yours",
