@@ -68,8 +68,6 @@ public sealed partial class MainWindow : Window
         AppWindow.Changed += (_, _) => UpdateCaptionInset();
         SettingsService.Changed += ApplyAppearance;
         AccentService.WatchSystemChanges(DispatcherQueue, ApplyAppearance);
-        Activated += (_, args) =>
-            TitleText.Opacity = args.WindowActivationState == WindowActivationState.Deactivated ? 0.55 : 1;
         Closed += (_, _) =>
         {
             AppClosing.Begin();
@@ -120,6 +118,9 @@ public sealed partial class MainWindow : Window
                 }
             ToolTipService.SetToolTip(item, collapsed ? Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(item) : null);
         }
+        // The rail keeps the logo; the name returns with the other labels.
+        TitleText.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        if (!collapsed && animate && changed) Motion.Enter(TitleText, rise: 0);
         PlaceSelectionPanel();
 
         if (changed)
@@ -380,7 +381,6 @@ public sealed partial class MainWindow : Window
         bool credits = page == typeof(CreditsPage);
         bool crossingCredits = credits || ContentFrame.CurrentSourcePageType == typeof(CreditsPage);
         Sidebar.Visibility = credits ? Visibility.Collapsed : Visibility.Visible;
-        TitleBrand.Visibility = credits ? Visibility.Collapsed : Visibility.Visible;
         TitleBackButton.Visibility = credits ? Visibility.Visible : Visibility.Collapsed;
         PaneToggleButton.Visibility = credits ? Visibility.Collapsed : Visibility.Visible;
         UpdateButton.Visibility = credits || _update is null ? Visibility.Collapsed : Visibility.Visible;
