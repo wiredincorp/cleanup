@@ -78,8 +78,9 @@ public sealed partial class SettingsPage : Page
         }
         if (!AppEnvironment.IsPackaged)
         {
-            CheckUpdatesButton.IsEnabled = ReleaseLinks.Repository is not null;
-            UpdateStatus.Text = "Checks GitHub for a newer release. Updating keeps your settings and history.";
+            ShowUpdaterStatus(Updater.Current);
+            Loaded += (_, _) => { Updater.Changed += OnUpdaterChanged; ShowUpdaterStatus(Updater.Current); };
+            Unloaded += (_, _) => Updater.Changed -= OnUpdaterChanged;
         }
         else if (Windows.ApplicationModel.Package.Current.GetAppInstallerInfo() is null)
         {
@@ -88,37 +89,47 @@ public sealed partial class SettingsPage : Page
         }
     }
 
+    private void OnUpdaterChanged(Updater.Status status) =>
+        DispatcherQueue.TryEnqueue(() => { if (!AppClosing.Started) ShowUpdaterStatus(status); });
+
+    private void ShowUpdaterStatus(Updater.Status status)
+    {
+        string next = status.Release?.Version.ToString() ?? "";
+        bool installs = Updater.Kind != UpdateKind.None;
+        UpdateStatus.Text = status.Stage switch
+        {
+            Updater.Stage.Checking => "Checking for updates…",
+            Updater.Stage.Downloading => $"Downloading {next}… {status.Progress:P0}. You can keep using cleanup.",
+            Updater.Stage.Ready => $"Version {next} is downloaded and verified. Restart cleanup to finish updating; your settings and history are kept.",
+            Updater.Stage.Available => $"Version {next} is available. This copy can't update itself, so get it from the release page.",
+            Updater.Stage.UpToDate => "You’re up to date.",
+            Updater.Stage.Failed => status.Error ?? "The update failed. Try again, or open Latest release.",
+            _ => installs
+                ? "Checks GitHub for a newer release, downloads it in the background and installs it when cleanup restarts. You can also click the logo in the sidebar."
+                : "Checks GitHub for a newer release and links to it.",
+        };
+        CheckUpdatesButton.Content = status.Stage switch
+        {
+            Updater.Stage.Ready => "Restart to update",
+            Updater.Stage.Available => "Open release page",
+            _ => "Check for updates",
+        };
+        CheckUpdatesButton.IsEnabled = ReleaseLinks.Repository is not null && status.Stage is not (Updater.Stage.Checking or Updater.Stage.Downloading);
+        if (status.Stage == Updater.Stage.Available && status.Release is { } release)
+        {
+            ReleaseDownloadsLink.NavigateUri = release.Page;
+            ReleaseDownloadsLink.Content = $"Get {release.Version}";
+            ReleaseDownloadsLink.Visibility = Visibility.Visible;
+        }
+    }
+
     private async void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
     {
         if (!AppEnvironment.IsPackaged)
         {
-            if (ReleaseLinks.Repository is not { } repository) return;
-            CheckUpdatesButton.IsEnabled = false;
-            UpdateStatus.Text = "Checking for updates…";
-            try
-            {
-                ReleaseVersion current = ReleaseVersion.FromAssembly(typeof(App).Assembly);
-                if (await UpdateCheck.FindNewerAsync(repository, current) is { } release)
-                {
-                    UpdateCheck.Announce(release);
-                    UpdateStatus.Text = $"Version {release.Version} is available. Close cleanup, then replace Cleanup.exe or run the new setup.";
-                    ReleaseDownloadsLink.NavigateUri = release.Page;
-                    ReleaseDownloadsLink.Content = $"Get {release.Version}";
-                    ReleaseDownloadsLink.Visibility = Visibility.Visible;
-                }
-                else
-                {
-                    UpdateStatus.Text = "You’re up to date.";
-                }
-            }
-            catch (Exception)
-            {
-                UpdateStatus.Text = "Updates couldn’t be checked. Check your connection, or open Latest release.";
-            }
-            finally
-            {
-                CheckUpdatesButton.IsEnabled = true;
-            }
+            // The same updater as the sidebar logo, so both always show the same state.
+            if (Updater.Current.Stage is Updater.Stage.Ready or Updater.Stage.Available) await ((App.MainWindow as MainWindow)?.ApplyUpdateAsync() ?? Task.CompletedTask);
+            else await Updater.CheckAsync(quiet: false);
             return;
         }
         CheckUpdatesButton.IsEnabled = false;

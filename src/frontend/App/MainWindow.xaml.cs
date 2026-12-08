@@ -29,7 +29,6 @@ public sealed partial class MainWindow : Window
     private int _navigation;
     private bool _selectingPreview;
     private bool _sidebarCollapsed;
-    private UpdateCheck.Release? _update;
 
     private const double ExpandedSidebarWidth = 260;
     // 4 px pane padding each side around a 40 px item, so the 24 px icon column sits centered.
@@ -72,7 +71,7 @@ public sealed partial class MainWindow : Window
         {
             AppClosing.Begin();
             SettingsService.Changed -= ApplyAppearance;
-            UpdateCheck.Found -= ShowUpdate;
+            Updater.Changed -= OnUpdaterChanged;
             if (ContentFrame.Content is SettingsPage settings) settings.FlushTint();
         };
 
@@ -85,7 +84,8 @@ public sealed partial class MainWindow : Window
         PaneToggleButton.KeyboardAccelerators.Add(toggleSidebar);
         PaneToggleButton.KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden;
         SetSidebarCollapsed(SettingsService.Current.SidebarCollapsed, animate: false);
-        UpdateCheck.Found += ShowUpdate;
+        Updater.Changed += OnUpdaterChanged;
+        ShowUpdateStatus(Updater.Current);
 
         Nav.SelectedIndex = 0;
     }
@@ -118,9 +118,9 @@ public sealed partial class MainWindow : Window
                 }
             ToolTipService.SetToolTip(item, collapsed ? Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(item) : null);
         }
-        // The rail keeps the logo; the name returns with the other labels.
-        TitleText.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
-        if (!collapsed && animate && changed) Motion.Enter(TitleText, rise: 0);
+        // The rail keeps the logo; the name and update status return with the other labels.
+        BrandLabels.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        if (!collapsed && animate && changed) Motion.Enter(BrandLabels, rise: 0);
         PlaceSelectionPanel();
 
         if (changed)
@@ -156,43 +156,6 @@ public sealed partial class MainWindow : Window
     private void UpdateFloatingSelection() =>
         FloatingSelection.Visibility = _sidebarCollapsed && FloatingSelection.Child is UIElement { Visibility: Visibility.Visible } && Sidebar.Visibility == Visibility.Visible
             ? Visibility.Visible : Visibility.Collapsed;
-
-    /// <summary>Shows the Update button for a newer release found at launch or from Settings.</summary>
-    private void ShowUpdate(UpdateCheck.Release release)
-    {
-        if (!DispatcherQueue.HasThreadAccess)
-        {
-            DispatcherQueue.TryEnqueue(() => ShowUpdate(release));
-            return;
-        }
-        if (AppClosing.Started) return;
-        bool first = _update is null;
-        _update = release;
-        UpdateText.Text = "Update";
-        string text = $"Cleanup {release.Version} is available";
-        ToolTipService.SetToolTip(UpdateButton, text + ". Open the release page.");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(UpdateButton, text);
-        if (ContentFrame.CurrentSourcePageType != typeof(CreditsPage)) UpdateButton.Visibility = Visibility.Visible;
-        if (first) Motion.PopIn(UpdateButton, TimeSpan.Zero);
-    }
-
-    private async void OnUpdateClick(object sender, RoutedEventArgs e)
-    {
-        if (_update is { } release) await Windows.System.Launcher.LaunchUriAsync(release.Page);
-    }
-
-    /// <summary>Checks once, a few seconds after launch, so the network never competes with the first page.</summary>
-    internal async void CheckForUpdatesInBackground()
-    {
-        if (AppEnvironment.IsPackaged || AppEnvironment.IsTestCopy || !SettingsService.Current.CheckForUpdatesAutomatically || ReleaseLinks.Repository is not { } repository) return;
-        try
-        {
-            await Task.Delay(TimeSpan.FromSeconds(4), AppClosing.Token);
-            ReleaseVersion current = ReleaseVersion.FromAssembly(typeof(App).Assembly);
-            if (await Task.Run(() => UpdateCheck.FindNewerAsync(repository, current, AppClosing.Token)) is { } release) UpdateCheck.Announce(release);
-        }
-        catch (Exception) { /* Offline or rate limited: Settings can still check by hand. */ }
-    }
 
     private bool PrefersDark() => SettingsService.Current.Theme switch
     {
@@ -383,7 +346,7 @@ public sealed partial class MainWindow : Window
         Sidebar.Visibility = credits ? Visibility.Collapsed : Visibility.Visible;
         TitleBackButton.Visibility = credits ? Visibility.Visible : Visibility.Collapsed;
         PaneToggleButton.Visibility = credits ? Visibility.Collapsed : Visibility.Visible;
-        UpdateButton.Visibility = credits || _update is null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateButton.Visibility = credits || !ShowsUpdateButton(Updater.Current) ? Visibility.Collapsed : Visibility.Visible;
         AdminButton.Visibility = credits || App.IsAdministrator ? Visibility.Collapsed : Visibility.Visible;
         Grid.SetColumn(ContentFrame, credits ? 0 : 1);
         Grid.SetColumnSpan(ContentFrame, credits ? 2 : 1);

@@ -30,6 +30,71 @@ Check("updates respect stable and preview channels", () => {
     Assert(UpdateCheck.SelectNewer(releases.RootElement, repo, V("0.1.3"))?.Tag == "v0.1.4");
     Assert(UpdateCheck.SelectNewer(releases.RootElement, repo, V("0.1.4")) is null);
 });
+Check("updates download only this release's own files and find the right one for each kind of copy", () => {
+    using JsonDocument releases = JsonDocument.Parse("""
+        [{"draft":false,"prerelease":false,"tag_name":"v0.2.0","html_url":"https://github.com/test/app/releases/tag/v0.2.0","assets":[
+          {"name":"Cleanup.exe","size":10,"browser_download_url":"https://github.com/test/app/releases/download/v0.2.0/Cleanup.exe"},
+          {"name":"cleanup-0.2.0-windows-x64-setup.exe","size":20,"browser_download_url":"https://github.com/test/app/releases/download/v0.2.0/cleanup-0.2.0-windows-x64-setup.exe"},
+          {"name":"SHA256SUMS.txt","size":30,"browser_download_url":"https://github.com/test/app/releases/download/v0.2.0/SHA256SUMS.txt"},
+          {"name":"evil.exe","size":1,"browser_download_url":"https://example.com/test/app/releases/download/v0.2.0/evil.exe"},
+          {"name":"other.exe","size":1,"browser_download_url":"https://github.com/other/app/releases/download/v0.2.0/other.exe"},
+          {"name":"old.exe","size":1,"browser_download_url":"https://github.com/test/app/releases/download/v0.1.0/old.exe"},
+          {"name":"..\\escape.exe","size":1,"browser_download_url":"https://github.com/test/app/releases/download/v0.2.0/escape.exe"}]}]
+        """);
+    var release = UpdateCheck.SelectNewer(releases.RootElement, new Uri("https://github.com/test/app"), V("0.1.0")) ?? throw new Exception("No release");
+    Assert(release.Assets.Select(a => a.Name).SequenceEqual(["Cleanup.exe", "cleanup-0.2.0-windows-x64-setup.exe", "SHA256SUMS.txt"]));
+    Assert(UpdateCheck.PickAsset(release, UpdateKind.Portable)?.Name == "Cleanup.exe" && UpdateCheck.PickAsset(release, UpdateKind.Portable)?.Size == 10);
+    Assert(UpdateCheck.PickAsset(release, UpdateKind.Installer)?.Name == "cleanup-0.2.0-windows-x64-setup.exe");
+    Assert(UpdateCheck.PickAsset(release, UpdateKind.None) is null);
+    using JsonDocument bare = JsonDocument.Parse("""[{"draft":false,"prerelease":false,"tag_name":"v0.2.0","html_url":"https://github.com/test/app/releases/tag/v0.2.0"}]""");
+    Assert(UpdateCheck.SelectNewer(bare.RootElement, new Uri("https://github.com/test/app"), V("0.1.0"))?.Assets.Count == 0);
+});
+Check("update checksums are read from SHA256SUMS lists, with or without a byte order mark", () => {
+    string hash = new('a', 64), other = new('B', 64);
+    string sums = $"﻿{other}  Cleanup-Notices.zip\r\n{hash}  Cleanup.exe\r\n{other} *cleanup-0.2.0-windows-x64-setup.exe\n";
+    Assert(UpdateCheck.FindChecksum(sums, "Cleanup.exe") == hash);
+    Assert(UpdateCheck.FindChecksum(sums, "cleanup.EXE") == hash);
+    Assert(UpdateCheck.FindChecksum(sums, "cleanup-0.2.0-windows-x64-setup.exe") == other.ToLowerInvariant());
+    Assert(UpdateCheck.FindChecksum(sums, "missing.exe") is null);
+    Assert(UpdateCheck.FindChecksum("not-a-hash  Cleanup.exe", "Cleanup.exe") is null);
+    Assert(UpdateCheck.FindChecksum(new string('z', 64) + "  Cleanup.exe", "Cleanup.exe") is null);
+});
+Check("a running Cleanup.exe is swapped for its update, and put back when the copy fails", () => {
+    string folder = Path.Combine(Path.GetTempPath(), $"cleanup-update-swap-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(folder);
+    string executable = Path.Combine(folder, "Cleanup.exe"), update = Path.Combine(folder, "update.bin");
+    // A real running program, so the swap is tested against Windows' lock on running files.
+    File.Copy(Path.Combine(Environment.SystemDirectory, "PING.EXE"), executable);
+    byte[] original = File.ReadAllBytes(executable);
+    File.WriteAllBytes(update, [1, 2, 3, 4]);
+    using var running = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(executable, "-n 30 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false })!;
+    try
+    {
+        Expect<IOException>(() => File.WriteAllBytes(executable, [0]));
+        string aside = UpdateInstall.ReplaceRunningExecutable(executable, update);
+        Assert(File.ReadAllBytes(executable).SequenceEqual(new byte[] { 1, 2, 3, 4 }) && File.ReadAllBytes(aside).SequenceEqual(original));
+        Assert(!UpdateInstall.RemoveLeftovers(executable) && File.Exists(aside));
+
+        // A second update while the first old copy still runs sets the newer copy aside under another name.
+        File.WriteAllBytes(update, [5, 6]);
+        string second = UpdateInstall.ReplaceRunningExecutable(executable, update);
+        Assert(second != aside && File.ReadAllBytes(executable).SequenceEqual(new byte[] { 5, 6 }));
+
+        // A failed copy leaves the program where it was.
+        Expect<FileNotFoundException>(() => UpdateInstall.ReplaceRunningExecutable(executable, Path.Combine(folder, "missing.bin")));
+        Assert(File.ReadAllBytes(executable).SequenceEqual(new byte[] { 5, 6 }));
+
+        running.Kill();
+        running.WaitForExit();
+        Assert(UpdateInstall.RemoveLeftovers(executable) && Directory.GetFiles(folder, "*.old").Length == 0 && File.Exists(executable));
+    }
+    finally
+    {
+        if (!running.HasExited) running.Kill();
+        running.WaitForExit();
+        Directory.Delete(folder, recursive: true);
+    }
+});
 Check("timed out storage work is reused and capped", () => {
     var flights = new SingleFlight<string, int>(1);
     using var release = new ManualResetEventSlim();

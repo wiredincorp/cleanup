@@ -288,7 +288,7 @@
                 <FontIcon VerticalAlignment="Center" Glyph="&#xE896;" />
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                     <TextBlock Text="Check for updates at launch" />
-                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="Asks GitHub once, a few seconds after cleanup opens, and shows Update in the title bar when a newer release is out. Nothing else is sent." />
+                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="Asks GitHub once, a few seconds after cleanup opens. A newer release downloads in the background, is checked against its published checksum, and installs when you choose Restart to update. Nothing else is sent." />
                 </StackPanel>
                 <ToggleSwitch x:Name="AutoUpdateToggle" Grid.Column="2" Width="40" MinWidth="0" HorizontalAlignment="Right" VerticalAlignment="Center"
                               OnContent="" OffContent="" AutomationProperties.Name="Check for updates at launch" Toggled="OnAutoUpdateToggled" />

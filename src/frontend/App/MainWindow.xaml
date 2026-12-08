@@ -39,7 +39,8 @@
                 </Button>
                 <!-- Appears only when a newer release has been found. -->
                 <Button x:Name="UpdateButton" Visibility="Collapsed" Click="OnUpdateClick" Style="{StaticResource AccentButtonStyle}"
-                        CornerRadius="14" Padding="12,4" MinHeight="28" VerticalAlignment="Center" AutomationProperties.Name="Update available">
+                        CornerRadius="14" Padding="12,4" MinHeight="28" VerticalAlignment="Center" AutomationProperties.Name="Update available"
+                        AutomationProperties.AutomationId="UpdateButton">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon Glyph="&#xE896;" FontSize="12"/>
                         <TextBlock x:Name="UpdateText" Text="Update" FontSize="12" FontWeight="SemiBold"/>
@@ -93,13 +94,28 @@
                     AutomationProperties.Name="Settings navigation" ScrollViewer.VerticalScrollBarVisibility="Disabled">
                     <ListViewItem Tag="settings" AutomationProperties.Name="Settings"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="8"/><ColumnDefinition Width="24"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><FontIcon Grid.Column="1" Glyph="&#xE713;" FontSize="16"/><TextBlock Grid.Column="3" Text="Settings" VerticalAlignment="Center"/></Grid></ListViewItem>
                 </ListView>
-                <!-- The app's logo and name, lined up with the icons above. Only the logo shows when collapsed. -->
-                <Grid x:Name="SidebarBrand" Height="40" Margin="0,4,0,0">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="8"/><ColumnDefinition Width="24"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <controls:BrandMark x:Name="BrandLogo" Grid.Column="1" Width="24" Height="24" VerticalAlignment="Center" AutomationProperties.Name="cleanup logo" />
-                    <TextBlock x:Name="TitleText" Grid.Column="3" FontSize="13" FontWeight="SemiBold" Text="cleanup" VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis" />
-                </Grid>
+                <!-- The app's logo and name, lined up with the icons above. Only the logo shows when collapsed.
+                     Clicking it checks for an update, downloads it, then restarts into it (MainWindow.Updates.cs). -->
+                <Button x:Name="BrandButton" Click="OnBrandClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                        MinHeight="44" Margin="0,4,0,0" Padding="0" CornerRadius="6" Background="Transparent" BorderThickness="0"
+                        AutomationProperties.AutomationId="BrandButton" AutomationProperties.Name="Check for updates">
+                    <Grid x:Name="SidebarBrand">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="8"/><ColumnDefinition Width="24"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Grid Grid.Column="1" Width="24" Height="24" VerticalAlignment="Center">
+                            <controls:BrandMark x:Name="BrandLogo" Width="24" Height="24" AutomationProperties.AccessibilityView="Raw" />
+                            <!-- Marks a downloaded update waiting for a restart, also in the collapsed rail. -->
+                            <Ellipse x:Name="UpdateBadge" Width="9" Height="9" Margin="0,-3,-3,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                     Visibility="Collapsed" Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                                     Stroke="{ThemeResource SolidBackgroundFillColorBaseBrush}" StrokeThickness="1.5" />
+                        </Grid>
+                        <StackPanel x:Name="BrandLabels" Grid.Column="3" VerticalAlignment="Center" Margin="0,0,8,0" Spacing="1">
+                            <TextBlock x:Name="TitleText" FontSize="13" FontWeight="SemiBold" Text="cleanup" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="UpdateStatusText" FontSize="11" Visibility="Collapsed" TextTrimming="CharacterEllipsis"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <ProgressBar x:Name="UpdateProgress" Visibility="Collapsed" Margin="0,3,0,0" Maximum="1" />
+                        </StackPanel>
+                    </Grid>
+                </Button>
                 </StackPanel>
             </Grid>
             <Frame x:Name="ContentFrame" Grid.Column="1"/>
