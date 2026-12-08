@@ -93,8 +93,7 @@
                         <Ellipse x:Name="Ring2" Style="{StaticResource RingStyle}" />
                         <Ellipse x:Name="Ring3" Style="{StaticResource RingStyle}" />
                         <Grid x:Name="Disc" Width="168" Height="168">
-                            <Ellipse Fill="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"
-                                     Stroke="{ThemeResource AccentFillColorDefaultBrush}" StrokeThickness="2" />
+                            <Ellipse Fill="{ThemeResource SolidBackgroundFillColorTertiaryBrush}" />
                             <controls:BrandMark x:Name="Logo" Width="92" Height="92" />
                         </Grid>
                     </Grid>
