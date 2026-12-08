@@ -48,6 +48,9 @@ use crate::category::{categorize, is_partial_download, is_shortcut, simple_group
 use crate::media::{CaptureDate, CaptureTime, MediaKind, capture_time, filename_time};
 
 const MAX_FILES: usize = 20_000;
+/// Photo and video sorts keep only media and their sidecars, so a folder
+/// such as Downloads can hold many other files. This still bounds the walk.
+const MAX_MEDIA_WALK: usize = 1_000_000;
 const MAX_MEDIA_DEPTH: usize = 8;
 static FILE_OPERATIONS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 const MONTHS: [&str; 12] = [
@@ -607,15 +610,7 @@ fn inspect_assets(
         let skip_group = |skipped: &mut Vec<SkippedFile>, reason: &str| {
             skipped.extend(paths().map(|index| skipped_path(&entries[index].0, reason)));
         };
-        if let Some(reason) = skip_reason(metadata, &ext) {
-            skip_group(skipped, reason);
-            continue;
-        }
-        if link.ambiguous {
-            skip_group(skipped, "More than one file could own a companion");
-            continue;
-        }
-        if request.media.is_some_and(|kind| !kind.includes(&ext)) {
+        if !metadata.is_dir() && request.media.is_some_and(|kind| !kind.includes(&ext)) {
             other_files += 1;
             for &index in &link.companions {
                 let companion = &entries[index].0;
@@ -628,6 +623,14 @@ fn inspect_assets(
                     other_files += 1;
                 }
             }
+            continue;
+        }
+        if let Some(reason) = skip_reason(metadata, &ext) {
+            skip_group(skipped, reason);
+            continue;
+        }
+        if link.ambiguous {
+            skip_group(skipped, "More than one file could own a companion");
             continue;
         }
         if !matches_rule(request, &ext) {
@@ -822,9 +825,19 @@ struct FolderScan<'a> {
     recurse: bool,
     protected: &'a [PathBuf],
     cancel: &'a dyn Fn() -> bool,
+    media: Option<MediaKind>,
     count: usize,
+    visited: usize,
+    other_files: usize,
     entries: Vec<(PathBuf, Metadata)>,
     skipped: Vec<SkippedFile>,
+}
+
+/// Whether a media sort needs to look at a file: a photo or video, or a
+/// sidecar that can belong to one. Everything else is left alone.
+fn media_candidate(extension: &str) -> bool {
+    MediaKind::PhotosAndVideos.includes(extension)
+        || matches!(extension, "xmp" | "aae" | "thm" | "lrv")
 }
 
 impl FolderScan<'_> {
@@ -848,10 +861,10 @@ impl FolderScan<'_> {
         };
         for entry in entries {
             check_preview_cancelled(self.cancel)?;
-            self.count += 1;
-            if self.count > MAX_FILES {
+            self.visited += 1;
+            if self.media.is_some() && self.visited > MAX_MEDIA_WALK {
                 return Err(CoreError::rejected(
-                    "The scan has more than 20,000 entries. Choose a smaller folder or turn off Include subfolders.",
+                    "This folder holds more than a million files and folders. Choose a smaller folder or turn off Include subfolders.",
                 ));
             }
             let entry = entry.map_err(|error| {
@@ -861,6 +874,23 @@ impl FolderScan<'_> {
                 )
             })?;
             let path = entry.path();
+            // A media sort counts other files without keeping them, so they
+            // never use up the entry limit. Folders are still walked below.
+            if self.media.is_some()
+                && entry.file_type().is_ok_and(|kind| !kind.is_dir())
+                && !media_candidate(&extension(&path))
+            {
+                self.other_files += 1;
+                continue;
+            }
+            self.count += 1;
+            if self.count > MAX_FILES {
+                return Err(CoreError::rejected(if self.media.is_some() {
+                    "The scan has more than 20,000 photos and videos. Choose a smaller folder or turn off Include subfolders."
+                } else {
+                    "The scan has more than 20,000 entries. Choose a smaller folder or turn off Include subfolders."
+                }));
+            }
             let metadata = match entry.metadata() {
                 Ok(metadata) => metadata,
                 Err(error) => {
@@ -984,7 +1014,10 @@ pub fn plan_with_progress(
         recurse: request.include_subfolders,
         protected: &protected,
         cancel,
+        media: request.media,
         count: 0,
+        visited: 0,
+        other_files: 0,
         entries: Vec::new(),
         skipped: Vec::new(),
     };
@@ -993,7 +1026,9 @@ pub fn plan_with_progress(
     let mut entries = scan.entries;
     entries.sort_by_cached_key(|(path, _)| path.to_string_lossy().to_lowercase());
 
-    let (assets, other_files) = inspect_assets(request, &source, &entries, &mut skipped, cancel)?;
+    let (assets, inspected_other_files) =
+        inspect_assets(request, &source, &entries, &mut skipped, cancel)?;
+    let other_files = scan.other_files + inspected_other_files;
     let matches = if request.find_duplicates {
         duplicates::classify(&assets, &mut skipped, cancel, progress)?
     } else {
@@ -2343,6 +2378,23 @@ mod tests {
     }
 
     #[test]
+    fn media_sorts_open_folders_with_many_other_files() {
+        let f = Fixture::new("media-many-other-files");
+        let nested = f.inbox.join("project");
+        fs::create_dir(&nested).unwrap();
+        let others = MAX_FILES + 50;
+        for index in 0..others {
+            fs::write(nested.join(format!("{index}.txt")), "").unwrap();
+        }
+        f.file(r"project\IMG-20231014.jpg", "photo");
+        let mut request = f.media(MediaKind::Photos);
+        request.include_subfolders = true;
+        let preview = plan(&request).unwrap();
+        assert_eq!(preview.operations.len(), 1);
+        assert_eq!(preview.other_files, others);
+    }
+
+    #[test]
     fn apply_rejects_a_nested_parent_replaced_by_a_link() {
         let f = Fixture::new("nested-parent-changed");
         let nested = f.inbox.join("DCIM");
@@ -2383,6 +2435,24 @@ mod tests {
         let plan = f.plan(GroupBy::Date, DateFolders::YearMonth);
         assert_eq!(plan.operations[0].captured, None);
         assert_eq!(plan.other_files, 0);
+    }
+
+    #[test]
+    fn media_sorts_ignore_non_media_shortcuts_and_desktop_ini() {
+        let f = Fixture::new("media-non-media-ignored");
+        f.file("desktop.ini", "[.ShellClassInfo]");
+        f.file("ASSETS FOR EDITING.lnk", "shortcut");
+        f.file("photo.jpg", "image");
+        let plan = f
+            .request(
+                GroupBy::Date,
+                DateFolders::YearMonth,
+                Some(MediaKind::Photos),
+            )
+            .unwrap();
+        assert_eq!(plan.operations.len(), 1);
+        assert_eq!(plan.other_files, 2);
+        assert!(plan.skipped.is_empty());
     }
 
     #[test]

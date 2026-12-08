@@ -5,127 +5,272 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <Page.Resources>
-        <Style x:Key="GroupStyle" BasedOn="{StaticResource SubtitleTextBlockStyle}" TargetType="TextBlock">
-            <Setter Property="Margin" Value="0,28,0,4" />
+        <Style x:Key="ReleaseCardStyle" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="22,20" />
         </Style>
-        <Style x:Key="TopicStyle" BasedOn="{StaticResource BodyStrongTextBlockStyle}" TargetType="TextBlock">
-            <Setter Property="Margin" Value="0,16,0,6" />
+        <Style x:Key="CategoryPillStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="10,3" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="Margin" Value="0,12,0,4" />
         </Style>
-        <Style x:Key="NoteStyle" BasedOn="{StaticResource BodyTextBlockStyle}" TargetType="TextBlock">
+        <Style x:Key="BulletTextStyle" BasedOn="{StaticResource BodyTextBlockStyle}" TargetType="TextBlock">
             <Setter Property="TextWrapping" Value="Wrap" />
-            <Setter Property="Margin" Value="0,0,0,8" />
+            <Setter Property="LineHeight" Value="22" />
+        </Style>
+        <Style x:Key="BulletDotStyle" TargetType="Ellipse">
+            <Setter Property="Width" Value="5" />
+            <Setter Property="Height" Value="5" />
+            <Setter Property="Margin" Value="4,9,10,0" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="Fill" Value="{ThemeResource AccentFillColorDefaultBrush}" />
         </Style>
     </Page.Resources>
 
-    <ScrollViewer>
-        <StackPanel Padding="24,16,24,32" Spacing="0" MaxWidth="720" HorizontalAlignment="Left">
-            <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Patch notes" />
-            <TextBlock Margin="0,4,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="What changed in cleanup 0.1.8, followed by 0.1.7." TextWrapping="Wrap" />
+    <ScrollViewer HorizontalContentAlignment="Stretch">
+        <StackPanel Padding="24,16,24,36" Spacing="16" MaxWidth="860" HorizontalAlignment="Stretch">
+            <!-- Header -->
+            <StackPanel Spacing="4">
+                <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Patch notes" />
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="Release history and major improvements across Cleanup desktop previews."
+                           TextWrapping="Wrap" />
+            </StackPanel>
 
-            <TextBlock Style="{StaticResource GroupStyle}" Text="Added" />
+            <!-- v0.1.8 Release Card -->
+            <Border Style="{StaticResource ReleaseCardStyle}">
+                <StackPanel Spacing="10">
+                    <!-- Version header -->
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="4">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="v0.1.8" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <Border VerticalAlignment="Center" CornerRadius="10" Padding="10,3"
+                                        Background="{ThemeResource AccentFillColorDefaultBrush}">
+                                    <TextBlock Text="Current preview" FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                                </Border>
+                            </StackPanel>
+                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
+                                       Text="Visual Photos &amp; Videos gallery with in-app video playback, WizTree-style disk analyzer, and major UI polish." />
+                        </StackPanel>
+                    </Grid>
 
-            <TextBlock Style="{StaticResource TopicStyle}" Text="Photos and Videos" />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Dates come from the photo or video itself, then from the file name, then from when the file last changed. The preview says which one was used." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="More camera raw photos and video types are recognized." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Options can include subfolders, up to eight levels down. The preview shows where each file came from." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Options can also sort photos and videos together, use day folders, put screenshots in their own folder, or rename files by date. These are off until you turn them on." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Live Photos and sidecar files move together. Undo checks the whole group before putting any of it back." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Find exact duplicates compares file contents and moves reviewed copies to a Duplicates folder. Nothing is deleted. It is off until you turn it on." />
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,4" />
 
-            <TextBlock Style="{StaticResource GroupStyle}" Text="Fixed" />
+                    <!-- Added -->
+                    <Border Style="{StaticResource CategoryPillStyle}" Background="#2610B981">
+                        <TextBlock Text="NEW FEATURES" FontSize="11" FontWeight="SemiBold" Foreground="#34D399" />
+                    </Border>
 
-            <TextBlock Style="{StaticResource TopicStyle}" Text="Opening and closing" />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Closing cleanup soon after opening it, during a folder scan, or while the app list is loading no longer ends in a crash." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="cleanup opens faster." />
+                    <StackPanel Spacing="8">
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}">
+                                <Run FontWeight="SemiBold" Text="Visual Photos &amp; Videos gallery:" />
+                                <Run Text=" Browse a compact phone-style grid (Ctrl + mouse wheel to resize), thumbnail cards, or a detailed list, grouped into month sections. Filter by subfolder or status and open any photo in a zoomable lightbox. Folders open instantly; dates are read in the background while you browse." />
+                            </TextBlock>
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}">
+                                <Run FontWeight="SemiBold" Text="In-app video playback:" />
+                                <Run Text=" Watch videos directly inside the Videos tab with play/pause, timeline scrubbing, volume, and fullscreen controls." />
+                            </TextBlock>
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}">
+                                <Run FontWeight="SemiBold" Text="WizTree-style Disk Analyzer:" />
+                                <Run Text=" Interactive squarified treemap, quick drive selector, inline percentage bars, Largest Files view, File Types breakdown, breadcrumbs, and Recycle Bin actions. Uses direct NTFS MFT reading when running as administrator." />
+                            </TextBlock>
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}">
+                                <Run FontWeight="SemiBold" Text="Smarter media sorting:" />
+                                <Run Text=" Subfolders are scanned by default (up to 8 levels), Live Photos and sidecar files move and undo together, and optional exact duplicate detection moves copies to a Duplicates folder without deleting anything." />
+                            </TextBlock>
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}">
+                                <Run FontWeight="SemiBold" Text="Expanded Games library:" />
+                                <Run Text=" Discovers installed GOG and Xbox titles alongside Steam and Epic, plus local disc titles, IDs, regions, and cover artwork for Dolphin, PCSX2, and DuckStation." />
+                            </TextBlock>
+                        </Grid>
+                    </StackPanel>
 
-            <TextBlock Style="{StaticResource TopicStyle}" Text="Layout" />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="The title-bar buttons no longer sit under minimize, maximize, and close." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Text in Folders no longer runs under its buttons, and the Applications search box is no longer cut off in a narrow window." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="When nothing can be sorted, the files staying in place are listed with the reason." />
+                    <!-- Improved -->
+                    <Border Style="{StaticResource CategoryPillStyle}" Background="#263B82F6">
+                        <TextBlock Text="IMPROVEMENTS" FontSize="11" FontWeight="SemiBold" Foreground="#60A5FA" />
+                    </Border>
 
-            <TextBlock Style="{StaticResource GroupStyle}" Text="Earlier: 0.1.7" />
+                    <StackPanel Spacing="8">
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}">
+                                <Run FontWeight="SemiBold" Text="Organize in one place:" />
+                                <Run Text=" Files, Photos and Videos are now tabs of Organize. Switch with the segmented control, Ctrl+1 to 3, or a sideways touchpad swipe, and each tab keeps its folder while you look at another." />
+                            </TextBlock>
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}">
+                                <Run FontWeight="SemiBold" Text="Collapsible sidebar:" />
+                                <Run Text=" The menu button (or Ctrl+B) shrinks the sidebar to icons and remembers your choice. Folders is now called Disk analyzer." />
+                            </TextBlock>
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}">
+                                <Run FontWeight="SemiBold" Text="Update button:" />
+                                <Run Text=" The appearance button in the title bar is replaced by an Update button that appears only when a newer release is out. Cleanup checks once after launch; turn it off in Settings." />
+                            </TextBlock>
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}">
+                                <Run FontWeight="SemiBold" Text="Disk analyzer is about 5x faster:" />
+                                <Run Text=" Folders are measured by several threads at once, tuned to the drive: more for SSDs and network drives, two for spinning disks. A full system drive went from 70 to 14 seconds." />
+                            </TextBlock>
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}">
+                                <Run FontWeight="SemiBold" Text="Smoother motion:" />
+                                <Run Text=" Animations run on the compositor in step with your display's refresh rate, including 120 Hz and faster screens." />
+                            </TextBlock>
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}">
+                                <Run FontWeight="SemiBold" Text="Cleaner Settings &amp; Patch notes:" />
+                                <Run Text=" About and update checks now sit at the top of Settings with credits integrated directly into the header, and every settings section is cleanly grouped." />
+                            </TextBlock>
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}">
+                                <Run FontWeight="SemiBold" Text="Faster startup &amp; broader format support:" />
+                                <Run Text=" Ahead-of-time compilation speeds up app launch, and more camera RAW and video container formats are recognized for capture dates." />
+                            </TextBlock>
+                        </Grid>
+                    </StackPanel>
 
-            <TextBlock Style="{StaticResource TopicStyle}" Text="Photos and Videos" />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Photos and Videos under Organize sort files now instead of saying Coming soon." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Choose a folder, or start from Pictures, Videos, Downloads, or Desktop. Only photos, or only videos, move." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Each file goes into a year and month folder for the date it was taken or recorded. Options can use year folders or month folders instead, and can put the folders somewhere else." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Photo dates come from camera data in JPEG, HEIC, AVIF, PNG, WebP, TIFF, and camera raw files. Video dates come from MP4, MOV, M4V, and 3GP files." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="A file without that date uses the date it last changed. The preview says which date was used." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Other files stay where they are. Subfolders are left alone unless you turn them on in Options." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Every move is previewed first, nothing is overwritten, and History can undo it." />
+                    <!-- Fixed -->
+                    <Border Style="{StaticResource CategoryPillStyle}" Background="#26F59E0B">
+                        <TextBlock Text="BUG FIXES" FontSize="11" FontWeight="SemiBold" Foreground="#FBBF24" />
+                    </Border>
 
-            <TextBlock Style="{StaticResource TopicStyle}" Text="Recently running" />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="A Recently running sort. The same apps stay in the list." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Programs that are open say Running." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="The others show the date they last ran." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="While that sort is selected, the date column is labeled Last run. Other sorts still show the install date." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Press Last run to flip between newest and oldest. The arrow changes, and the sort stays on Recently running." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Press Size during Recently running to sort largest first, then smallest, without leaving that view. Apps with no size stay at the bottom." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Last run is read from Windows history." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Last run is also read from the administrator activity log. Windows asks once. The result is kept for 12 hours." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Store apps use Windows last-use data. Xbox is included." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Steam games use Steam’s last played time." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Epic games match when that game’s program was started." />
+                    <StackPanel Spacing="8">
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}">
+                                <Run FontWeight="SemiBold" Text="Clean window edges:" />
+                                <Run Text=" Acrylic is now drawn by Windows itself, so the rounded corners and edges no longer smear." />
+                            </TextBlock>
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}">
+                                <Run FontWeight="SemiBold" Text="Correct version number:" />
+                                <Run Text=" Settings shows 0.1.8 instead of 1.0.0 in local builds." />
+                            </TextBlock>
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}">
+                                <Run FontWeight="SemiBold" Text="Opaque dialogs &amp; menus:" />
+                                <Run Text=" Fixed transparency bleed-through on Options dialogs and dropdown menus in Videos, Photos, and Organize." />
+                            </TextBlock>
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}">
+                                <Run FontWeight="SemiBold" Text="Cleaner media scans:" />
+                                <Run Text=" Non-media system files and shortcuts (such as desktop.ini and .lnk files) are no longer listed as skipped photos or videos. Large folders such as Downloads now open in Photos and Videos instead of stopping at 20,000 files, and folders too deep to scan are labeled as such." />
+                            </TextBlock>
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}">
+                                <Run FontWeight="SemiBold" Text="Stability &amp; responsive layout:" />
+                                <Run Text=" Closing Cleanup during startup, folder scans, or app inventory loading no longer crashes. Title bar actions and search bars stay clear at minimum window widths." />
+                            </TextBlock>
+                        </Grid>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
 
-            <TextBlock Style="{StaticResource TopicStyle}" Text="Sizes" />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="If an installer never recorded a size, Cleanup adds up that app’s own folder." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Those measured sizes are included in the total at the top." />
+            <!-- Earlier Release: v0.1.7 (Collapsible card for clean readability) -->
+            <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10">
+                <Expander.Header>
+                    <StackPanel Orientation="Horizontal" Spacing="10" Padding="0,6">
+                        <TextBlock Text="v0.1.7" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <Border VerticalAlignment="Center" CornerRadius="10" Padding="8,2"
+                                Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                            <TextBlock Text="Previous preview" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Border>
+                        <TextBlock Text="Photos &amp; Videos sorting, Recently running sort, Folders scanner, and opt-in Administrator mode"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Expander.Header>
 
-            <TextBlock Style="{StaticResource TopicStyle}" Text="The app list" />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="More installed programs are shown, including NVIDIA pieces and Visual C++." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Installs with no uninstall command stay visible. Remove stays off for those." />
+                <StackPanel Spacing="10" Padding="4,6,4,8">
+                    <Border Style="{StaticResource CategoryPillStyle}" Margin="0,4,0,2" Background="#2610B981">
+                        <TextBlock Text="ADDED" FontSize="11" FontWeight="SemiBold" Foreground="#34D399" />
+                    </Border>
+                    <StackPanel Spacing="6">
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}"
+                                       Text="Photos and Videos date sorting with EXIF/container date reading, preview-first safety, and full undo support in History." />
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}"
+                                       Text="Recently running sort for Applications using Windows activity history, Store app usage, Steam, and Epic launch tracking." />
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}"
+                                       Text="Initial Folders scanner with streaming folder sizes, background scan mode, search, and scan logs." />
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}"
+                                       Text="Opt-in Run as administrator restart option and automatic install-folder size measurement when installers omit sizes." />
+                        </Grid>
+                    </StackPanel>
 
-            <TextBlock Style="{StaticResource TopicStyle}" Text="Administrator" />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Run as administrator is at the top right. It explains what elevation adds." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="It can restart cleanup elevated so more folders and last-run records can be read." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Always run this app as administrator makes later opens ask Windows to start cleanup elevated. It is off until you turn it on." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Windows asks every time. If you say no, cleanup opens as a normal account." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Settings has a switch for that option, so it can be turned off. The next open is a normal account. The current window stays as it is." />
-
-            <TextBlock Style="{StaticResource TopicStyle}" Text="Folders" />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Folders is in the sidebar." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="The scan reads one folder at a time." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="A folder appears with its name, path, and size as soon as that folder is finished." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Later folders appear under the ones already shown." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Search finds folders and files by name." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Name, Path, and Size each sort both ways and stay on the folder and search you are using." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Back is beside the title. The mouse back button goes back too." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Scan in background keeps the scan going while any other page is open. Press it again to turn that off. The scan keeps running, and pressing it again turns background mode back on without starting over." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Windows, Recovery, Boot, EFI, System Volume Information, the recycle bin, WindowsApps, Windows Defender, Windows NT, and the page, hibernation, and swap files are left out." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Scan log shows drives, skipped paths, and counted sizes. The same text is saved as folder-scan.log." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Open opens the selected folder in Explorer. Rescan starts the scan over." />
-
-            <TextBlock Style="{StaticResource TopicStyle}" Text="Patch notes" />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Patch notes is above Settings." />
-
-            <TextBlock Style="{StaticResource GroupStyle}" Text="Fixed" />
-
-            <TextBlock Style="{StaticResource TopicStyle}" Text="Administrator" />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="If Windows cannot start an elevated copy, for example because a policy blocks it, cleanup keeps running as a normal account instead of closing." />
-
-            <TextBlock Style="{StaticResource TopicStyle}" Text="Last run" />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Install folders saved with a trailing slash match the program inside them." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Apps registered as uninstall.exe, such as Steam and MSI Afterburner, match the program you actually open." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Store apps match when Windows puts a version number in the folder name. Xbox was showing as never run because of that." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="A program matches when its file or folder name is the app’s name, including Brave and Edge." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Shortcut targets are followed." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Setup programs, uninstallers, and other generic helper names do not get the wrong last-run date." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Emulator games are not given the emulator’s last-run time." />
-
-            <TextBlock Style="{StaticResource TopicStyle}" Text="Sizes" />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Folder sizes do not follow links or junctions." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Shared locations such as Program Files, Downloads, and your profile are not totaled as one app." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="A folder that takes too long still keeps the size counted so far." />
-
-            <TextBlock Style="{StaticResource TopicStyle}" Text="The app list" />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Windows updates and patches stay off the list." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Microsoft system pieces with no uninstaller stay off the list." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Microsoft system pieces in the Windows folder stay off the list." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Edge WebView2 stays off the list." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="The application compatibility database stays off the list." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="The servicing stack stays off the list." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Built-in Windows packages stay off the list." />
-            <TextBlock Style="{StaticResource NoteStyle}" Text="Visual C++, the .NET runtimes, and the Windows SDK stay on the list." />
+                    <Border Style="{StaticResource CategoryPillStyle}" Background="#26F59E0B">
+                        <TextBlock Text="FIXED" FontSize="11" FontWeight="SemiBold" Foreground="#FBBF24" />
+                    </Border>
+                    <StackPanel Spacing="6">
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}"
+                                       Text="Improved last-run matching for Store apps, Steam, MSI Afterburner, browsers, and shortcut targets while excluding generic setup/uninstall helpers." />
+                        </Grid>
+                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Ellipse Style="{StaticResource BulletDotStyle}" />
+                            <TextBlock Grid.Column="1" Style="{StaticResource BulletTextStyle}"
+                                       Text="Hardened folder size measurement against reparse links and shared roots, and filtered Windows system updates and built-in packages out of the app list." />
+                        </Grid>
+                    </StackPanel>
+                </StackPanel>
+            </Expander>
         </StackPanel>
     </ScrollViewer>
 </Page>

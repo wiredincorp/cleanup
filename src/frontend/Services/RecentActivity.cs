@@ -39,6 +39,15 @@ internal static class RecentActivity
 
         public RunHit Match(string? installLocation, string? executable, string? packageFamily = null, string? displayName = null) =>
             RecentActivity.Match(RunningPaths, LastRan, RunningNames, installLocation, executable, packageFamily, displayName);
+
+        public RunHit MatchGame(string? executable, string? packageFamily)
+        {
+            bool running = executable is not null && RunningPaths.Contains(executable, StringComparer.OrdinalIgnoreCase);
+            DateTime? last = executable is not null && LastRan.TryGetValue(executable, out DateTime ran) ? ran : null;
+            if (packageFamily is not null && LastRan.TryGetValue(packageFamily, out DateTime used) && (last is null || used > last))
+                last = used;
+            return new RunHit(running, last);
+        }
     }
 
     internal enum BackgroundLogResult { Unavailable, Written, Declined }

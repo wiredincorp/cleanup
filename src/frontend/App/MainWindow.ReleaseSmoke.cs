@@ -19,7 +19,7 @@ public sealed partial class MainWindow
                 var samples = new JsonArray();
                 for (int cycle = 0; cycle < 10; cycle++)
                 {
-                    foreach (Type page in new[] { typeof(ApplicationsPage), typeof(OrganizePage), typeof(PhotosPage), typeof(VideosPage), typeof(CorePage), typeof(HistoryPage), typeof(SettingsPage) })
+                    foreach (Type page in new[] { typeof(ApplicationsPage), typeof(OrganizeHubPage), typeof(CorePage), typeof(HistoryPage), typeof(SettingsPage) })
                     {
                         await NavigateAsync(page);
                         await Task.Delay(250);
@@ -44,11 +44,13 @@ public sealed partial class MainWindow
                     settings.MediaRenameByDate = true;
                     settings.MediaDateFolders = "yearMonthDay";
                 });
-                foreach (Type page in new[] { typeof(PhotosPage), typeof(VideosPage) })
+                foreach (string tab in new[] { "photos", "videos" })
                 {
-                    await NavigateAsync(page);
-                    if (ContentFrame.Content is not Page { Content: MediaSortView media })
-                        throw new InvalidOperationException($"Media view did not load: {page.Name}");
+                    await NavigateAsync(typeof(OrganizeHubPage));
+                    if (ContentFrame.Content is not OrganizeHubPage organize)
+                        throw new InvalidOperationException("Organize did not load.");
+                    MediaSortView media = organize.MediaView(tab);
+                    await Task.Delay(250);
                     report[$"nested-{media.Media}"] = await OrganizerSmoke.RunNestedMediaAsync(options.FixtureDirectory!, media);
                 }
                 if (File.Exists(Path.Combine(AppEnvironment.LocalStateDirectory, "last-error.txt"))) throw new InvalidOperationException("The normal application reported an unhandled error. Inspect last-error.txt in the isolated state folder.");

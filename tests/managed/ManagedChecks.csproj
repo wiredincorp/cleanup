@@ -3,6 +3,7 @@
     <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/frontend/Services/KeyValues.cs" Link="KeyValues.cs" />
@@ -10,8 +11,16 @@
     <Compile Include="../../src/frontend/Services/SingleFlight.cs" Link="SingleFlight.cs" />
     <Compile Include="../../src/frontend/Services/ReleaseVersion.cs" Link="ReleaseVersion.cs" />
     <Compile Include="../../src/frontend/Services/UpdateCheck.cs" Link="UpdateCheck.cs" />
+    <Compile Include="../../src/frontend/Services/UpdateInstall.cs" Link="UpdateInstall.cs" />
     <Compile Include="../../src/frontend/Services/RecentActivity.cs" Link="RecentActivity.cs" />
     <Compile Include="../../src/frontend/Services/InstallSize.cs" Link="InstallSize.cs" />
     <Compile Include="../../src/frontend/Services/FolderScan.cs" Link="FolderScan.cs" />
+    <Compile Include="../../src/frontend/Services/NtfsScan.cs" Link="NtfsScan.cs" />
+    <Compile Include="../../src/frontend/Services/ParamSfo.cs" Link="ParamSfo.cs" />
+    <Compile Include="../../src/frontend/Services/EmulatorMetadata.cs" Link="EmulatorMetadata.cs" />
+    <Compile Include="../../src/frontend/Services/GameInstallMetadata.cs" Link="GameInstallMetadata.cs" />
+    <Compile Include="../../src/frontend/Services/MediaLibraryScanner.cs" Link="MediaLibraryScanner.cs" />
+    <Compile Include="../../src/frontend/Services/DiskUsageAnalysis.cs" Link="DiskUsageAnalysis.cs" />
+    <Compile Include="../../src/frontend/Services/OnboardingLaunch.cs" Link="OnboardingLaunch.cs" />
   </ItemGroup>
 </Project>

@@ -35,6 +35,9 @@ public sealed class AppSettings
     /// <summary>When true, the next launch asks Windows to start cleanup as administrator.</summary>
     public bool RunAsAdministrator { get; set; }
 
+    /// <summary>Set once the welcome tour is finished or skipped, so it opens only on the first launch.</summary>
+    public bool OnboardingCompleted { get; set; }
+
     /// <summary>When false, the Windows accent color is used and followed live.</summary>
     public bool UseCustomAccent { get; set; }
 
@@ -55,16 +58,31 @@ public sealed class AppSettings
 
     /// <summary>Date folders for Photos and Videos.</summary>
     public string MediaDateFolders { get; set; } = "yearMonth";
-    public bool MediaIncludeSubfolders { get; set; }
+    public bool MediaIncludeSubfolders { get; set; } = true;
+    public bool MediaSubfoldersDefaultApplied { get; set; }
     public bool PhotosIncludeVideos { get; set; }
     public bool VideosIncludePhotos { get; set; }
     public bool MediaScreenshotsFolder { get; set; }
     public bool MediaRenameByDate { get; set; }
     public bool MediaFindDuplicates { get; set; }
 
+    /// <summary>Photos and Videos layout: "compact" (dense squares), "cards", or "list".</summary>
+    public string MediaGalleryLayout { get; set; } = "cards";
+
+    /// <summary>Target edge of a compact tile in pixels; Ctrl+wheel changes it.</summary>
+    public int MediaTileSize { get; set; } = 112;
+
+    /// <summary>The Organize tab shown last: organize (files), photos or videos.</summary>
+    public string OrganizeTab { get; set; } = "organize";
+
+    /// <summary>The sidebar shows only icons.</summary>
+    public bool SidebarCollapsed { get; set; }
+
+    /// <summary>Looks for a newer release once, shortly after launch, and shows an Update button when there is one.</summary>
+    public bool CheckForUpdatesAutomatically { get; set; } = true;
+
     /// <summary>
-    /// Folders searched for emulators and their game files, such as a folder that holds your emulators. Steam and
-    /// Epic Games libraries are found without this list.
+    /// Folders searched for emulators and their game files. Launcher libraries are found independently.
     /// </summary>
     public List<string> GameFolders { get; set; } = [];
 }
@@ -109,12 +127,18 @@ public static class SettingsService
         {
             if (File.Exists(FilePath))
             {
-                return JsonSerializer.Deserialize(File.ReadAllText(FilePath), SettingsJsonContext.Default.AppSettings) ?? new AppSettings();
+                var loaded = JsonSerializer.Deserialize(File.ReadAllText(FilePath), SettingsJsonContext.Default.AppSettings) ?? new AppSettings();
+                if (!loaded.MediaSubfoldersDefaultApplied)
+                {
+                    loaded.MediaIncludeSubfolders = true;
+                    loaded.MediaSubfoldersDefaultApplied = true;
+                }
+                return loaded;
             }
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {
         }
-        return new AppSettings();
+        return new AppSettings { MediaSubfoldersDefaultApplied = true };
     }
 }

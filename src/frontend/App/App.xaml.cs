@@ -30,6 +30,9 @@ public partial class App : Application
     public App()
     {
         PerformanceAudit.Mark("runtimeStarted");
+        // The disk analyzer builds a tree of millions of nodes on several threads. A blocking full collection of
+        // that heap froze the window for up to a second; background collections keep the UI thread running.
+        System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
         // Unpackaged builds otherwise find their resources through the executable's
         // file name, so a renamed download such as "Cleanup (1).exe" failed to parse
         // any XAML. Point XAML at the app's PRI file explicitly instead.
@@ -128,14 +131,19 @@ public partial class App : Application
             }
             ExtractionCache.RemoveStaleInBackground();
         }
+        // Test copies only touch update files when they are allowed to update themselves.
+        if (!isolated || Updater.Kind != UpdateKind.None) Updater.RemoveLeftoversInBackground();
         PerformanceAudit.Mark("launchChecks");
         // The feasibility window is only used by the automated test harness.
         MainWindow = options.Enabled ? new FeasibilityWindow(options) : new MainWindow();
         if (options.UiSmoke && MainWindow is MainWindow normal) normal.ConfigureReleaseSmoke(options);
+        if (MainWindow is MainWindow touring && OnboardingLaunch.ShouldShow(Environment.GetCommandLineArgs(), SettingsService.Current.OnboardingCompleted))
+            touring.ShowOnboardingWhenLoaded();
         PerformanceAudit.Mark("windowBuilt");
         MainWindow.Activate();
         PerformanceAudit.Mark("activated");
         if (!isolated) PublishWindowHandle(WinRT.Interop.WindowNative.GetWindowHandle(MainWindow));
+        if (!isolated && !options.Enabled && !options.UiSmoke && MainWindow is MainWindow main) main.CheckForUpdatesInBackground();
     }
 
     /// <summary>
@@ -175,21 +183,50 @@ public partial class App : Application
         {
             return;
         }
-        if (Current is App app)
+        ReleaseInstanceLock();
+        AppClosing.Begin();
+        Current.Exit();
+    }
+
+    /// <summary>
+    /// Starts the downloaded update and closes this copy. The single-instance lock is let go first, because
+    /// older versions exit at once when another copy holds it, and the setup program waits for it too.
+    /// </summary>
+    public static void RestartForUpdate(ProcessStartInfo update)
+    {
+        ReleaseInstanceLock();
+        try
         {
-            try
+            Process.Start(update)?.Dispose();
+        }
+        catch
+        {
+            // Nothing started, so this copy carries on and takes the lock back.
+            if (Current is App app && app._instanceMutex is null && !_selfTest && !AppEnvironment.IsTestCopy)
             {
-                app._instanceMutex?.ReleaseMutex();
+                app._instanceMutex = new Mutex(false, $"Local\\{AppEnvironment.InstanceName}.MainWindow");
+                try { app._instanceMutex.WaitOne(TimeSpan.Zero); }
+                catch (AbandonedMutexException) { /* Owned now. */ }
             }
-            catch (ApplicationException)
-            {
-                // Already released.
-            }
-            app._instanceMutex?.Dispose();
-            app._instanceMutex = null;
+            throw;
         }
         AppClosing.Begin();
         Current.Exit();
+    }
+
+    private static void ReleaseInstanceLock()
+    {
+        if (Current is not App app) return;
+        try
+        {
+            app._instanceMutex?.ReleaseMutex();
+        }
+        catch (ApplicationException)
+        {
+            // Already released.
+        }
+        app._instanceMutex?.Dispose();
+        app._instanceMutex = null;
     }
 
     private void PublishWindowHandle(nint window)

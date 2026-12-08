@@ -7,6 +7,12 @@ void Expect<T>(Action test) where T : Exception { try { test(); } catch (T) { re
 void Assert(bool value) { if (!value) throw new Exception("Assertion failed"); }
 ReleaseVersion V(string value) => ReleaseVersion.Parse(value) ?? throw new Exception(value);
 
+Check("Windows folder scan counts hard-linked allocation once per subtree and reads sparse allocation", NtfsFixtures.CheckDirectoryAllocation);
+Check("NTFS size on disk uses physical allocation for sparse and compressed records", NtfsFixtures.CheckRecordAllocation);
+Check("emulator disc IDs, regions, catalog titles and covers resolve from local metadata", GameFixtures.CheckEmulators);
+Check("GOG install metadata verifies the game ID, primary executable and path containment", GameFixtures.CheckGog);
+Check("Xbox marker and install manifest distinguish registered GDK games from apps and partial installs", GameFixtures.CheckXbox);
+
 Check("Steam metadata stays compatible", () => Assert(KeyValues.Parse("\"LibraryFolders\" { \"path\" \"D:\\\\games\" }")["libraryfolders"] is Dictionary<string, object>));
 Check("deep metadata raises a recoverable exception", () => Expect<FormatException>(() => KeyValues.Parse(string.Concat(Enumerable.Repeat("a {", 50_000)))));
 Check("oversized and unterminated metadata is rejected", () => { Expect<FormatException>(() => KeyValues.Parse(new string('a', 1024 * 1024 + 1))); Expect<FormatException>(() => KeyValues.Parse("\"unfinished")); });
@@ -23,6 +29,71 @@ Check("updates respect stable and preview channels", () => {
     Assert(UpdateCheck.SelectNewer(releases.RootElement, repo, V("0.1.5-rc.1"))?.Tag == "v0.1.5-rc.2");
     Assert(UpdateCheck.SelectNewer(releases.RootElement, repo, V("0.1.3"))?.Tag == "v0.1.4");
     Assert(UpdateCheck.SelectNewer(releases.RootElement, repo, V("0.1.4")) is null);
+});
+Check("updates download only this release's own files and find the right one for each kind of copy", () => {
+    using JsonDocument releases = JsonDocument.Parse("""
+        [{"draft":false,"prerelease":false,"tag_name":"v0.2.0","html_url":"https://github.com/test/app/releases/tag/v0.2.0","assets":[
+          {"name":"Cleanup.exe","size":10,"browser_download_url":"https://github.com/test/app/releases/download/v0.2.0/Cleanup.exe"},
+          {"name":"cleanup-0.2.0-windows-x64-setup.exe","size":20,"browser_download_url":"https://github.com/test/app/releases/download/v0.2.0/cleanup-0.2.0-windows-x64-setup.exe"},
+          {"name":"SHA256SUMS.txt","size":30,"browser_download_url":"https://github.com/test/app/releases/download/v0.2.0/SHA256SUMS.txt"},
+          {"name":"evil.exe","size":1,"browser_download_url":"https://example.com/test/app/releases/download/v0.2.0/evil.exe"},
+          {"name":"other.exe","size":1,"browser_download_url":"https://github.com/other/app/releases/download/v0.2.0/other.exe"},
+          {"name":"old.exe","size":1,"browser_download_url":"https://github.com/test/app/releases/download/v0.1.0/old.exe"},
+          {"name":"..\\escape.exe","size":1,"browser_download_url":"https://github.com/test/app/releases/download/v0.2.0/escape.exe"}]}]
+        """);
+    var release = UpdateCheck.SelectNewer(releases.RootElement, new Uri("https://github.com/test/app"), V("0.1.0")) ?? throw new Exception("No release");
+    Assert(release.Assets.Select(a => a.Name).SequenceEqual(["Cleanup.exe", "cleanup-0.2.0-windows-x64-setup.exe", "SHA256SUMS.txt"]));
+    Assert(UpdateCheck.PickAsset(release, UpdateKind.Portable)?.Name == "Cleanup.exe" && UpdateCheck.PickAsset(release, UpdateKind.Portable)?.Size == 10);
+    Assert(UpdateCheck.PickAsset(release, UpdateKind.Installer)?.Name == "cleanup-0.2.0-windows-x64-setup.exe");
+    Assert(UpdateCheck.PickAsset(release, UpdateKind.None) is null);
+    using JsonDocument bare = JsonDocument.Parse("""[{"draft":false,"prerelease":false,"tag_name":"v0.2.0","html_url":"https://github.com/test/app/releases/tag/v0.2.0"}]""");
+    Assert(UpdateCheck.SelectNewer(bare.RootElement, new Uri("https://github.com/test/app"), V("0.1.0"))?.Assets.Count == 0);
+});
+Check("update checksums are read from SHA256SUMS lists, with or without a byte order mark", () => {
+    string hash = new('a', 64), other = new('B', 64);
+    string sums = $"﻿{other}  Cleanup-Notices.zip\r\n{hash}  Cleanup.exe\r\n{other} *cleanup-0.2.0-windows-x64-setup.exe\n";
+    Assert(UpdateCheck.FindChecksum(sums, "Cleanup.exe") == hash);
+    Assert(UpdateCheck.FindChecksum(sums, "cleanup.EXE") == hash);
+    Assert(UpdateCheck.FindChecksum(sums, "cleanup-0.2.0-windows-x64-setup.exe") == other.ToLowerInvariant());
+    Assert(UpdateCheck.FindChecksum(sums, "missing.exe") is null);
+    Assert(UpdateCheck.FindChecksum("not-a-hash  Cleanup.exe", "Cleanup.exe") is null);
+    Assert(UpdateCheck.FindChecksum(new string('z', 64) + "  Cleanup.exe", "Cleanup.exe") is null);
+});
+Check("a running Cleanup.exe is swapped for its update, and put back when the copy fails", () => {
+    string folder = Path.Combine(Path.GetTempPath(), $"cleanup-update-swap-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(folder);
+    string executable = Path.Combine(folder, "Cleanup.exe"), update = Path.Combine(folder, "update.bin");
+    // A real running program, so the swap is tested against Windows' lock on running files.
+    File.Copy(Path.Combine(Environment.SystemDirectory, "PING.EXE"), executable);
+    byte[] original = File.ReadAllBytes(executable);
+    File.WriteAllBytes(update, [1, 2, 3, 4]);
+    using var running = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(executable, "-n 30 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false })!;
+    try
+    {
+        Expect<IOException>(() => File.WriteAllBytes(executable, [0]));
+        string aside = UpdateInstall.ReplaceRunningExecutable(executable, update);
+        Assert(File.ReadAllBytes(executable).SequenceEqual(new byte[] { 1, 2, 3, 4 }) && File.ReadAllBytes(aside).SequenceEqual(original));
+        Assert(!UpdateInstall.RemoveLeftovers(executable) && File.Exists(aside));
+
+        // A second update while the first old copy still runs sets the newer copy aside under another name.
+        File.WriteAllBytes(update, [5, 6]);
+        string second = UpdateInstall.ReplaceRunningExecutable(executable, update);
+        Assert(second != aside && File.ReadAllBytes(executable).SequenceEqual(new byte[] { 5, 6 }));
+
+        // A failed copy leaves the program where it was.
+        Expect<FileNotFoundException>(() => UpdateInstall.ReplaceRunningExecutable(executable, Path.Combine(folder, "missing.bin")));
+        Assert(File.ReadAllBytes(executable).SequenceEqual(new byte[] { 5, 6 }));
+
+        running.Kill();
+        running.WaitForExit();
+        Assert(UpdateInstall.RemoveLeftovers(executable) && Directory.GetFiles(folder, "*.old").Length == 0 && File.Exists(executable));
+    }
+    finally
+    {
+        if (!running.HasExited) running.Kill();
+        running.WaitForExit();
+        Directory.Delete(folder, recursive: true);
+    }
 });
 Check("timed out storage work is reused and capped", () => {
     var flights = new SingleFlight<string, int>(1);
@@ -192,5 +263,112 @@ Check("folder scan leaves out folders Windows needs to run", () => {
     Assert(!FolderScan.IsProtectedSystem(@"C:\Users\me\Documents"));
     Assert(!FolderScan.IsProtectedSystem(@"C:\Program Files\Steam"));
     Assert(!FolderScan.IsProtectedSystem(@"D:\Games\Windows"));
+});
+Check("NTFS records preserve sizes, hard-link paths, and directory exclusions", NtfsFixtures.BuildsTheExpectedFolderTree);
+Check("NTFS reads signed data runs and rejects torn records", NtfsFixtures.ValidatesDataRunsAndRecordFixups);
+Check("PS3 metadata uses the application version and keeps the title", () =>
+{
+    string path = Path.Combine(Path.GetTempPath(), $"cleanup-param-{Guid.NewGuid():N}.sfo");
+    try
+    {
+        using (var writer = new BinaryWriter(File.Create(path)))
+        {
+            byte[] keys = "TITLE\0VERSION\0APP_VER\0"u8.ToArray();
+            byte[] values = "Fixture title\0"u8.ToArray();
+            writer.Write("\0PSF"u8);
+            writer.Write(0x0101u);
+            writer.Write(68u);
+            writer.Write(68u + (uint)keys.Length);
+            writer.Write(3u);
+            foreach ((ushort offset, uint length, uint field) in new (ushort, uint, uint)[]
+            {
+                (0, (uint)values.Length, 0), (6, 6, (uint)values.Length), (14, 6, (uint)values.Length + 6),
+            })
+            {
+                writer.Write(offset);
+                writer.Write((ushort)0x0204);
+                writer.Write(length);
+                writer.Write(length);
+                writer.Write(field);
+            }
+            writer.Write(keys);
+            writer.Write(values);
+            writer.Write("01.00\0"u8);
+            writer.Write("02.50\0"u8);
+        }
+        Assert(ParamSfo.Read(path) is { Title: "Fixture title", Version: "02.50" });
+    }
+    finally { File.Delete(path); }
+});
+Check("media library scanner finds nested photos/videos across subfolders and ignores shortcuts", () =>
+{
+    string root = Path.Combine(Path.GetTempPath(), $"cleanup-media-scan-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(Path.Combine(root, "Camera Roll"));
+    Directory.CreateDirectory(Path.Combine(root, "2024", "06 - June"));
+    File.WriteAllText(Path.Combine(root, "desktop.ini"), "[.ShellClassInfo]");
+    File.WriteAllText(Path.Combine(root, "shortcut.lnk"), "lnk");
+    File.WriteAllBytes(Path.Combine(root, "Camera Roll", "trip.jpg"), new byte[120]);
+    File.WriteAllBytes(Path.Combine(root, "2024", "06 - June", "sunset.png"), new byte[240]);
+    File.WriteAllBytes(Path.Combine(root, "Camera Roll", "clip.mp4"), new byte[500]);
+    try
+    {
+        var shallow = MediaLibraryScanner.Scan(root, "photos", includeSubfolders: false, CancellationToken.None);
+        Assert(shallow.Items.Length == 0 && shallow.DirectSubfolderCount == 2);
+
+        var photos = MediaLibraryScanner.Scan(root, "photos", includeSubfolders: true, CancellationToken.None);
+        Assert(photos.Items.Length == 2);
+        Assert(photos.Folders.Length == 2);
+        Assert(photos.Items.All(i => !i.IsVideo));
+
+        var videos = MediaLibraryScanner.Scan(root, "videos", includeSubfolders: true, CancellationToken.None);
+        Assert(videos.Items.Length == 1 && videos.Items[0].IsVideo && videos.Items[0].FileName == "clip.mp4");
+
+        var mixed = MediaLibraryScanner.Scan(root, "photosAndVideos", includeSubfolders: true, CancellationToken.None);
+        Assert(mixed.Items.Length == 3);
+    }
+    finally { Directory.Delete(root, recursive: true); }
+});
+Check("disk usage analysis computes largest files, file types, and squarified treemap tiles", () =>
+{
+    string root = Path.Combine(Path.GetTempPath(), $"cleanup-disk-analysis-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(Path.Combine(root, "Videos"));
+    Directory.CreateDirectory(Path.Combine(root, "Docs"));
+    File.WriteAllBytes(Path.Combine(root, "Videos", "movie.mp4"), new byte[4000]);
+    File.WriteAllBytes(Path.Combine(root, "Videos", "clip.mp4"), new byte[1000]);
+    File.WriteAllBytes(Path.Combine(root, "Docs", "notes.pdf"), new byte[500]);
+    try
+    {
+        FolderScan.Result scan = FolderScan.Read(root, CancellationToken.None);
+        var largest = DiskUsageAnalysis.FindLargestFiles([scan.Root], "", null, 10, CancellationToken.None);
+        Assert(largest.Total == 3 && largest.Nodes[0].Name == "movie.mp4" && largest.Nodes[1].Name == "clip.mp4");
+
+        var mp4Only = DiskUsageAnalysis.FindLargestFiles([scan.Root], "", ".mp4", 10, CancellationToken.None);
+        Assert(mp4Only.Total == 2 && mp4Only.Nodes.All(n => n.Name.EndsWith(".mp4")));
+
+        var types = DiskUsageAnalysis.SummarizeFileTypes([scan.Root], "", CancellationToken.None);
+        Assert(types.Length == 2 && types[0].Extension == ".mp4" && types[0].FileCount == 2 && types[0].TotalBytes == 5000);
+
+        var inputs = scan.Root.Children.Select(n => new DiskUsageAnalysis.TreemapInput(n.Name, n.FullPath, n.Size, n.IsFolder, 0xFF3B82F6, n)).ToArray();
+        var tiles = DiskUsageAnalysis.ComputeTreemap(inputs, 800, 200);
+        Assert(tiles.Length == 2);
+        double totalArea = tiles.Sum(t => t.Width * t.Height);
+        Assert(Math.Abs(totalArea - 800 * 200) < 1.0);
+        Assert(tiles.All(t => t.Width > 0 && t.Height > 0));
+    }
+    finally { Directory.Delete(root, recursive: true); }
+});
+Check("the welcome tour opens on first launch only, never in automated runs, and can be forced", () => {
+    Assert(OnboardingLaunch.ShouldShow(["Cleanup.exe"], completed: false));
+    Assert(!OnboardingLaunch.ShouldShow(["Cleanup.exe"], completed: true));
+    foreach (string[] automated in (string[][])[
+        ["Cleanup.exe", "--selftest", "--report", "r.json", "--fixture-dir", "f"],
+        ["Cleanup.exe", "--ui-smoke", "--report", "r.json", "--local-app-data-root", "p", "--fixture-dir", "f"],
+        ["Cleanup.exe", "--performance-audit"],
+        ["Cleanup.exe", "--PERFORMANCE-AUDIT", "--local-app-data-root", "p"],
+        ["Cleanup.exe", "--local-app-data-root", "p"]])
+        Assert(!OnboardingLaunch.ShouldShow(automated, completed: false));
+    Assert(OnboardingLaunch.ShouldShow(["Cleanup.exe", "--performance-audit", "--local-app-data-root", "p", "--show-onboarding"], completed: true));
+    Assert(!OnboardingLaunch.ShouldShow(["Cleanup.exe", "--no-onboarding"], completed: false));
+    Assert(!OnboardingLaunch.ShouldShow(["Cleanup.exe", "--no-onboarding", "--show-onboarding"], completed: false));
 });
 Console.WriteLine($"{passed} managed regression checks passed.");

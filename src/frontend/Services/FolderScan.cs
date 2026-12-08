@@ -1,4 +1,7 @@
+using System.Buffers.Binary;
 using System.IO.Enumeration;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace Cleanup.Services;
 
@@ -6,9 +9,9 @@ namespace Cleanup.Services;
 /// Walks one folder tree and lists its children by size, name, or path.
 /// Retains names and sizes for in-memory search.
 /// </summary>
-internal static class FolderScan
+internal static partial class FolderScan
 {
-    internal enum Column { Size, Name, Path }
+    internal enum Column { Size, Name, Path, Allocated }
 
     internal sealed class Node
     {
@@ -22,6 +25,15 @@ internal static class FolderScan
         public Node? Parent { get; init; }
         public bool IsFolder { get; init; }
         public ulong Size { get; set; }
+        // A drive holds millions of nodes. A nullable ulong takes 16 bytes; a value and a
+        // flag packed beside IsFolder take 8, about 35 MB less for a full system drive.
+        private ulong _allocated;
+        private bool _hasAllocated;
+        public ulong? Allocated
+        {
+            get => _hasAllocated ? _allocated : null;
+            set { _hasAllocated = value.HasValue; _allocated = value.GetValueOrDefault(); }
+        }
         private List<Node>? _children;
         public List<Node> Children => _children ??= new List<Node>();
     }
@@ -30,12 +42,45 @@ internal static class FolderScan
     {
         public required Node Root { get; init; }
         public List<string> Log { get; } = new();
-        public int FolderCount { get; set; }
-        public int FileCount { get; set; }
-        public int Skipped { get; set; }
+        private int _folderCount, _fileCount, _skipped;
+        public int FolderCount => _folderCount;
+        public int FileCount => _fileCount;
+        public int Skipped => _skipped;
+        internal void CountFolder() => Interlocked.Increment(ref _folderCount);
+        internal void CountFile() => Interlocked.Increment(ref _fileCount);
+        internal int CountSkip() => Interlocked.Increment(ref _skipped);
+        /// <summary>
+        /// One string per distinct name while scanning. A system drive repeats names a lot
+        /// (about 4.3 million entries share 1.4 million names), so this keeps roughly half
+        /// the name memory. Dropped when the scan finishes.
+        /// </summary>
+        internal NamePool? Names { get; set; } = new();
     }
 
-    public static Result Read(string root, CancellationToken cancel, Action<string>? progress = null, Action<Node>? onFolder = null)
+    /// <summary>A shared string per name, safe to use from several scanning threads.</summary>
+    internal sealed class NamePool
+    {
+        private const int Stripes = 64;
+        private readonly HashSet<string>[] _sets = Enumerable.Range(0, Stripes).Select(_ => new HashSet<string>(StringComparer.Ordinal)).ToArray();
+
+        public string Intern(string name)
+        {
+            HashSet<string> set = _sets[(uint)name.GetHashCode() % Stripes];
+            lock (set)
+            {
+                if (set.TryGetValue(name, out string? shared)) return shared;
+                set.Add(name);
+                return name;
+            }
+        }
+    }
+
+    public static Result Read(string root, CancellationToken cancel, Action<string>? progress = null, Action<Node>? onFolder = null,
+        Action<Node>? onChild = null) =>
+        ReadTree(root, cancel, progress, onFolder, onChild);
+
+    private static Result ReadTree(string root, CancellationToken cancel, Action<string>? progress,
+        Action<Node>? onFolder, Action<Node>? onChild)
     {
         string fullRoot = Path.GetFullPath(root);
         var result = new Result
@@ -48,112 +93,215 @@ internal static class FolderScan
             },
         };
         result.Log.Add($"{Stamp()} Scanning {fullRoot}");
-        var pending = new Stack<Walk>();
-        pending.Push(new Walk(result.Root));
-        try
-        {
-            while (pending.Count > 0)
-            {
-                cancel.ThrowIfCancellationRequested();
-                Walk walk = pending.Peek();
-                try
-                {
-                    if (walk.Entries is null)
-                    {
-                        // Recheck directory attributes before opening it. File metadata comes
-                        // from enumeration, so this check costs one lookup per directory.
-                        if ((File.GetAttributes(walk.Node.FullPath) & FileAttributes.ReparsePoint) != 0)
-                        {
-                            NoteSkip(result, walk.Node.FullPath, "link or junction");
-                            FinishWalk(pending, onFolder);
-                            continue;
-                        }
-                        walk.Entries = Enumerate(walk.Node.FullPath).GetEnumerator();
-                    }
-                    if (walk.Entries.MoveNext())
-                    {
-                        Entry entry = walk.Entries.Current;
-                        if (!TryAdd(result, walk.Node, walk.Scope, entry, out Node node))
-                            continue;
-                        if (node.IsFolder)
-                        {
-                            pending.Push(new Walk(node));
-                            progress?.Invoke(node.FullPath);
-                        }
-                        continue;
-                    }
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    NoteSkip(result, walk.Node.FullPath, error.Message);
-                }
-
-                FinishWalk(pending, onFolder);
-            }
-        }
-        finally
-        {
-            while (pending.Count > 0)
-            {
-                pending.Pop().Dispose();
-            }
-        }
-
+        new ParallelTree(result, NtfsClusterSize(fullRoot), cancel, progress, onFolder, onChild).Run(WorkerCount(fullRoot));
         Finish(result, fullRoot);
         return result;
     }
 
     /// <summary>
+    /// Walks a tree with several threads. Each folder is one piece of work: a thread lists it, adds its files,
+    /// and queues its subfolders. A folder is finished when its own listing and every subfolder are, and only
+    /// then is its size added to its parent and reported, exactly as a single-threaded walk would report it.
+    /// Work is taken newest first, so threads stay deep in one branch and the first folders finish early.
+    /// </summary>
+    private sealed class ParallelTree(Result result, ulong ntfsCluster, CancellationToken cancel, Action<string>? progress,
+        Action<Node>? onFolder, Action<Node>? onChild)
+    {
+        private readonly Stack<Walk> _work = new();
+        private readonly object _gate = new();
+        // Callers see one callback at a time, as they did when one thread walked the tree.
+        private readonly object _report = new();
+        private bool _done;
+        private System.Runtime.ExceptionServices.ExceptionDispatchInfo? _failure;
+
+        public void Run(int workers)
+        {
+            _work.Push(new Walk(result.Root));
+            using CancellationTokenRegistration stop = cancel.Register(() => Stop(null));
+            var threads = new Thread[Math.Max(0, workers - 1)];
+            for (int i = 0; i < threads.Length; i++)
+            {
+                threads[i] = new Thread(Work, 256 * 1024) { IsBackground = true, Name = "Folder scan", Priority = ThreadPriority.BelowNormal };
+                threads[i].Start();
+            }
+            Work();
+            foreach (Thread thread in threads) thread.Join();
+            _failure?.Throw();
+            cancel.ThrowIfCancellationRequested();
+        }
+
+        private void Stop(Exception? error)
+        {
+            lock (_gate)
+            {
+                if (error is not null) _failure ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error);
+                _done = true;
+                Monitor.PulseAll(_gate);
+            }
+        }
+
+        private void Work()
+        {
+            var subfolders = new List<Walk>();
+            while (true)
+            {
+                Walk walk;
+                lock (_gate)
+                {
+                    while (_work.Count == 0 && !_done) Monitor.Wait(_gate);
+                    if (_done) return;
+                    walk = _work.Pop();
+                }
+                try
+                {
+                    List(walk, subfolders);
+                    if (subfolders.Count > 0)
+                    {
+                        lock (_gate)
+                        {
+                            // Pushed last to first, so the first (likeliest largest) is taken first.
+                            for (int i = subfolders.Count - 1; i >= 0; i--) _work.Push(subfolders[i]);
+                            Monitor.PulseAll(_gate);
+                        }
+                        subfolders.Clear();
+                    }
+                    Release(walk);
+                }
+                catch (Exception error)
+                {
+                    Stop(error is OperationCanceledException && cancel.IsCancellationRequested ? null : error);
+                    return;
+                }
+            }
+        }
+
+        private void List(Walk walk, List<Walk> subfolders)
+        {
+            cancel.ThrowIfCancellationRequested();
+            bool root = walk.Node.Parent is null;
+            try
+            {
+                // Recheck directory attributes before opening it. File metadata comes
+                // from enumeration, so this check costs one lookup per directory.
+                if ((File.GetAttributes(walk.Node.FullPath) & FileAttributes.ReparsePoint) != 0)
+                {
+                    NoteSkip(result, walk.Node.FullPath, "link or junction");
+                    lock (walk) MarkAllocationUnknown(walk);
+                    return;
+                }
+                IEnumerable<Entry> entries = Enumerate(walk.Node.FullPath);
+                if (root)
+                    entries = entries.OrderBy(entry => ScanRank(entry.Name)).ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase);
+                int count = 0;
+                foreach (Entry entry in entries)
+                {
+                    if ((++count & 255) == 0) cancel.ThrowIfCancellationRequested();
+                    Node node;
+                    lock (walk)
+                    {
+                        if (!TryAdd(result, walk.Node, walk.Scope, entry, out node)) continue;
+                    }
+                    if (node.IsFolder)
+                    {
+                        Interlocked.Increment(ref walk.Pending);
+                        subfolders.Add(new Walk(node, walk));
+                        if (progress is not null) lock (_report) progress(node.FullPath);
+                        continue;
+                    }
+                    if (entry.Id != default && (entry.Attributes & (FileAttributes.SparseFile | FileAttributes.Compressed)) != 0)
+                        node.Allocated = ReadCompressedAllocation(node.FullPath);
+                    else if (ntfsCluster != 0 && node.Allocated < ntfsCluster)
+                        node.Allocated = 0; // NTFS reports the rounded resident attribute length in directory information.
+                    lock (walk) IncludeAllocation(walk, entry.Id, node.Allocated);
+                    if (root && onChild is not null) lock (_report) onChild(node);
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                NoteSkip(result, walk.Node.FullPath, error.Message);
+                lock (walk) MarkAllocationUnknown(walk);
+            }
+        }
+
+        /// <summary>Drops one claim on a folder; the last one finishes it, then its parent, and so on up.</summary>
+        private void Release(Walk walk)
+        {
+            for (Walk? done = walk; done is not null && Interlocked.Decrement(ref done.Pending) == 0; done = done.Parent)
+            {
+                if (done.Parent is { } parent)
+                {
+                    lock (parent) FinishFolder(done, parent, cancel);
+                }
+                else FinishFolder(done, null, cancel);
+                done.SharedAllocations = done.Parent is null ? done.SharedAllocations : null;
+                lock (_report)
+                {
+                    onFolder?.Invoke(done.Node);
+                    if (done.Parent?.Parent is null && done.Parent is not null) onChild?.Invoke(done.Node);
+                }
+                if (done.Parent is null) Stop(null);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Threads for one walk. A spinning disk loses time to seeks when asked for several folders at once, a network
+    /// drive mostly waits on round trips, and a solid-state drive answers several requests in parallel.
+    /// </summary>
+    private static int WorkerCount(string root)
+    {
+        int cores = Environment.ProcessorCount;
+        try
+        {
+            if (root.StartsWith(@"\\", StringComparison.Ordinal) || new DriveInfo(Path.GetPathRoot(root)!).DriveType == DriveType.Network)
+                return Math.Clamp(cores * 2, 8, 16);
+        }
+        catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException) { }
+        return IncursSeekPenalty(root) switch
+        {
+            true => 2,
+            false => Math.Clamp(cores, 2, 16),
+            null => Math.Clamp(cores / 2, 2, 4),
+        };
+    }
+
+    private static bool? IncursSeekPenalty(string root)
+    {
+        if (!OperatingSystem.IsWindows() || Path.GetPathRoot(root) is not { Length: 3 } drive) return null;
+        using SafeFileHandle volume = CreateFileW(@"\\.\" + drive[..2], 0, 3, 0, 3, 0, 0);
+        if (volume.IsInvalid) return null;
+        var query = new StoragePropertyQuery { PropertyId = 7 /* seek penalty */, QueryType = 0 /* standard */ };
+        return DeviceIoControl(volume, 0x002D1400 /* IOCTL_STORAGE_QUERY_PROPERTY */, ref query, Marshal.SizeOf<StoragePropertyQuery>(),
+            out SeekPenaltyDescriptor answer, Marshal.SizeOf<SeekPenaltyDescriptor>(), out _, 0) && answer.Size >= 9
+            ? answer.IncursSeekPenalty != 0 : null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StoragePropertyQuery
+    {
+        public int PropertyId;
+        public int QueryType;
+        public byte AdditionalParameters;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SeekPenaltyDescriptor
+    {
+        public int Version;
+        public int Size;
+        public byte IncursSeekPenalty;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DeviceIoControl(SafeFileHandle device, uint code, ref StoragePropertyQuery input, int inputSize,
+        out SeekPenaltyDescriptor output, int outputSize, out int returned, nint overlapped);
+
+    /// <summary>
     /// Measures each child of <paramref name="root"/> and reports it when that child's size is final.
     /// Likely-large folders are measured first. The caller sorts, so a bigger folder can still move above one already shown.
     /// </summary>
-    public static Result ReadStreaming(string root, CancellationToken cancel, Action<Node> onChild, Action<string>? progress = null)
-    {
-        string fullRoot = Path.GetFullPath(root);
-        var result = new Result
-        {
-            Root = new Node { Name = DisplayName(fullRoot), FullPath = fullRoot, IsFolder = true },
-        };
-        result.Log.Add($"{Stamp()} Scanning {fullRoot}");
-        Entry[] entries;
-        try
-        {
-            entries = Enumerate(fullRoot)
-                .Select(entry => { cancel.ThrowIfCancellationRequested(); return entry; })
-                .OrderBy(entry => ScanRank(entry.Name))
-                .ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            NoteSkip(result, fullRoot, error.Message);
-            Finish(result, fullRoot);
-            return result;
-        }
-
-        ProtectionScope scope = GetScope(fullRoot);
-        foreach (Entry entry in entries)
-        {
-            cancel.ThrowIfCancellationRequested();
-            if (!TryAdd(result, result.Root, scope, entry, out Node node))
-                continue;
-            if (node.IsFolder)
-            {
-                Result child = Read(node.FullPath, cancel, progress);
-                node.Children.AddRange(child.Root.Children);
-                node.Size = child.Root.Size;
-                result.Root.Size += node.Size;
-                result.FolderCount += child.FolderCount;
-                result.FileCount += child.FileCount;
-                result.Skipped += child.Skipped;
-                result.Log.AddRange(child.Log);
-            }
-            onChild(node);
-        }
-
-        Finish(result, fullRoot);
-        return result;
-    }
+    public static Result ReadStreaming(string root, CancellationToken cancel, Action<Node> onChild, Action<string>? progress = null) =>
+        ReadTree(root, cancel, progress, null, onChild);
 
     public static IReadOnlyList<Node> Rows(Node scope, string? query, Column column, bool descending) =>
         Find([], scope, query?.Trim() ?? "", column, descending, int.MaxValue, CancellationToken.None).Nodes;
@@ -203,8 +351,11 @@ internal static class FolderScan
             {
                 Column.Name => StringComparer.OrdinalIgnoreCase.Compare(left!.Name, right!.Name),
                 Column.Path => StringComparer.OrdinalIgnoreCase.Compare(left!.FullPath, right!.FullPath),
+                Column.Allocated => Nullable.Compare(left!.Allocated, right!.Allocated),
                 _ => left!.Size.CompareTo(right!.Size),
             };
+            if (column == Column.Allocated && left!.Allocated.HasValue != right!.Allocated.HasValue)
+                return left.Allocated.HasValue ? -1 : 1;
             return order == 0 ? StringComparer.OrdinalIgnoreCase.Compare(left!.Name, right!.Name)
                 : descending ? -Math.Sign(order) : order;
         });
@@ -214,6 +365,7 @@ internal static class FolderScan
         foreach (Node folder in completed)
         {
             yield return folder;
+            if (!folder.IsFolder) continue;
             foreach (Node child in folder.Children)
             {
                 if (!child.IsFolder)
@@ -236,7 +388,9 @@ internal static class FolderScan
         }
     }
 
-    private readonly record struct Entry(string Name, FileAttributes Attributes, ulong Length);
+    private readonly record struct FileIdentity(ulong Low, ulong High = 0);
+    private readonly record struct Entry(string Name, FileAttributes Attributes, ulong Length,
+        ulong? Allocated = null, FileIdentity Id = default);
     private enum ProtectionScope { Drive, ProgramFiles, Protected, Other }
 
     private static readonly EnumerationOptions ScanOptions = new()
@@ -246,8 +400,113 @@ internal static class FolderScan
         IgnoreInaccessible = false,
     };
 
-    private static FileSystemEnumerable<Entry> Enumerate(string path) =>
-        new(path, static (ref FileSystemEntry entry) => new Entry(entry.FileName.ToString(), entry.Attributes, (ulong)entry.Length), ScanOptions);
+    private static IEnumerable<Entry> Enumerate(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            using var entries = EnumerateWindows(path).GetEnumerator();
+            if (entries.MoveNext())
+            {
+                do { yield return entries.Current; } while (entries.MoveNext());
+                yield break;
+            }
+        }
+
+        foreach (Entry entry in new FileSystemEnumerable<Entry>(path,
+            static (ref FileSystemEntry item) => new Entry(item.FileName.ToString(), item.Attributes, (ulong)item.Length), ScanOptions))
+            yield return entry;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, uint share, nint security, uint creation, uint flags, nint template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int infoClass, [Out] byte[] buffer, uint size);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern uint GetCompressedFileSizeW(string path, out uint high);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern bool GetDiskFreeSpaceW(string root, out uint sectorsPerCluster, out uint bytesPerSector,
+        out uint freeClusters, out uint clusters);
+
+    private static string WindowsPath(string path) => path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path
+        : path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
+
+    private static ulong NtfsClusterSize(string path)
+    {
+        if (!OperatingSystem.IsWindows() || Path.GetPathRoot(path) is not { Length: 3 } root) return 0;
+        try
+        {
+            return new DriveInfo(root).DriveFormat.Equals("NTFS", StringComparison.OrdinalIgnoreCase)
+                && GetDiskFreeSpaceW(root, out uint sectors, out uint bytes, out _, out _) ? (ulong)sectors * bytes : 0;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
+    }
+
+    private static ulong? ReadCompressedAllocation(string path)
+    {
+        // Directory information can report the reserved range instead of physical clusters, or a stale value.
+        uint low = GetCompressedFileSizeW(WindowsPath(path), out uint high);
+        return low != uint.MaxValue || Marshal.GetLastWin32Error() == 0 ? ((ulong)high << 32) | low : null;
+    }
+
+    private static IEnumerable<Entry> EnumerateWindows(string path)
+    {
+        const int directoryInfo = 19, restartInfo = 20, noMoreFiles = 18;
+        const uint listDirectory = 1, shareAll = 7, openExisting = 3;
+        const uint backupSemantics = 0x02000000, openReparsePoint = 0x00200000;
+        using SafeFileHandle handle = CreateFileW(WindowsPath(path), listDirectory, shareAll, 0, openExisting, backupSemantics | openReparsePoint, 0);
+        if (handle.IsInvalid) yield break;
+
+        // Pool the buffer because a depth-first walk keeps a directory cursor open at each level.
+        const int bufferSize = 64 * 1024;
+        byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(bufferSize);
+        try
+        {
+            int infoClass = restartInfo;
+            while (GetFileInformationByHandleEx(handle, infoClass, buffer, bufferSize))
+            {
+                infoClass = directoryInfo;
+                int offset = 0;
+                int next;
+                do
+                {
+                    Entry entry = ReadDirectoryEntry(buffer.AsSpan(offset, bufferSize - offset), out next);
+                    if (entry.Name is not ("." or "..")) yield return entry;
+                    offset += next;
+                }
+                while (next != 0);
+            }
+            if (infoClass == directoryInfo && Marshal.GetLastWin32Error() != noMoreFiles)
+                throw new IOException("Windows stopped returning entries before the end of the directory.");
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static Entry ReadDirectoryEntry(ReadOnlySpan<byte> data, out int next)
+    {
+        const int nameOffset = 88;
+        if (data.Length < nameOffset) throw new IOException("Windows returned incomplete directory information.");
+        next = BinaryPrimitives.ReadInt32LittleEndian(data);
+        int length = BinaryPrimitives.ReadInt32LittleEndian(data[60..]);
+        if (length < 2 || (length & 1) != 0 || length > data.Length - nameOffset
+            || (next != 0 && (next < nameOffset + length || next > data.Length - nameOffset)))
+            throw new IOException("Windows returned an invalid directory entry.");
+        string name = new(MemoryMarshal.Cast<byte, char>(data.Slice(nameOffset, length)));
+        var attributes = (FileAttributes)BinaryPrimitives.ReadUInt32LittleEndian(data[56..]);
+        long logical = BinaryPrimitives.ReadInt64LittleEndian(data[40..]);
+        long allocated = BinaryPrimitives.ReadInt64LittleEndian(data[48..]);
+        var id = new FileIdentity(BinaryPrimitives.ReadUInt64LittleEndian(data[72..]), BinaryPrimitives.ReadUInt64LittleEndian(data[80..]));
+        return new Entry(name, attributes, (ulong)Math.Max(0, logical),
+            allocated >= 0 && (allocated == 0 || id != default) ? (ulong)allocated : null, id);
+    }
 
     private static bool TryAdd(Result result, Node parent, ProtectionScope scope, Entry entry, out Node node)
     {
@@ -261,39 +520,106 @@ internal static class FolderScan
         }
 
         bool directory = (entry.Attributes & FileAttributes.Directory) != 0;
-        node = new Node { Name = entry.Name, Parent = parent, IsFolder = directory, Size = directory ? 0 : entry.Length };
+        string name = result.Names?.Intern(entry.Name) ?? entry.Name;
+        node = new Node { Name = name, Parent = parent, IsFolder = directory, Size = directory ? 0 : entry.Length,
+            Allocated = directory ? null : entry.Allocated };
         parent.Children.Add(node);
         if (directory)
-            result.FolderCount++;
+            result.CountFolder();
         else
         {
             parent.Size += node.Size;
-            result.FileCount++;
+            result.CountFile();
         }
         return true;
     }
 
-    private sealed class Walk(Node node)
+    private sealed class Walk(Node node, Walk? parent = null)
     {
         public Node Node { get; } = node;
+        public Walk? Parent { get; } = parent;
         public ProtectionScope Scope { get; } = GetScope(node.FullPath);
-        public IEnumerator<Entry>? Entries { get; set; }
-        public void Dispose() => Entries?.Dispose();
+        public ulong AllocatedBytes { get; set; }
+        public bool AllocationUnknown { get; set; }
+        public Dictionary<FileIdentity, ulong>? SharedAllocations { get; set; }
+        /// <summary>The folder's own listing plus each subfolder still being measured (parallel walk only).</summary>
+        public int Pending = 1;
     }
 
-    private static void FinishWalk(Stack<Walk> pending, Action<Node>? onFolder)
+    private static void IncludeAllocation(Walk folder, FileIdentity id, ulong? bytes)
     {
-        Walk done = pending.Pop();
-        done.Dispose();
-        if (pending.TryPeek(out Walk? parent))
-            parent.Node.Size += done.Node.Size;
-        onFolder?.Invoke(done.Node);
+        if (folder.AllocationUnknown) return;
+        if (bytes is not ulong size)
+            MarkAllocationUnknown(folder);
+        else if (size == 0)
+            return;
+        else if (id == default || (folder.SharedAllocations ??= new()).TryAdd(id, size))
+            folder.AllocatedBytes += size;
+        else if (folder.SharedAllocations[id] != size)
+            MarkAllocationUnknown(folder);
+    }
+
+    private static void MarkAllocationUnknown(Walk folder)
+    {
+        folder.AllocationUnknown = true;
+        folder.SharedAllocations = null;
+    }
+
+    private static void FinishFolder(Walk done, Walk? parent, CancellationToken cancel)
+    {
+        done.Node.Allocated = done.AllocationUnknown ? null : done.AllocatedBytes;
+        if (parent is null) return;
+        parent.Node.Size += done.Node.Size;
+        if (parent.AllocationUnknown) return;
+        if (done.AllocationUnknown)
+        {
+            MarkAllocationUnknown(parent);
+            return;
+        }
+        parent.AllocatedBytes += done.AllocatedBytes;
+        if (done.SharedAllocations is not { } childLinks) return;
+        if (parent.SharedAllocations is not { } parentLinks)
+        {
+            parent.SharedAllocations = childLinks;
+            return;
+        }
+        // Move the smaller set into the larger one. A link contributes once to every subtree that contains it.
+        if (parentLinks.Count < childLinks.Count)
+        {
+            parent.SharedAllocations = childLinks;
+            (parentLinks, childLinks) = (childLinks, parentLinks);
+        }
+        foreach ((FileIdentity id, ulong bytes) in childLinks)
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (parentLinks.TryAdd(id, bytes)) continue;
+            if (parentLinks[id] != bytes)
+            {
+                MarkAllocationUnknown(parent);
+                return;
+            }
+            parent.AllocatedBytes -= bytes;
+        }
     }
 
     internal static bool IsProtectedSystem(string path)
     {
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         return Path.GetDirectoryName(full) is { } parent && IsProtectedEntry(GetScope(parent), Path.GetFileName(full));
+    }
+
+    internal static void ValidateSelectedFolder(string path)
+    {
+        for (string? current = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); current is not null; current = Path.GetDirectoryName(current))
+        {
+            if (IsProtectedSystem(current))
+                throw new IOException("This folder is needed for Windows.");
+            var attributes = File.GetAttributes(current);
+            if ((attributes & FileAttributes.Directory) == 0)
+                throw new IOException("This path no longer points to a folder.");
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("This folder is reached through a link or junction.");
+        }
     }
 
     private static ProtectionScope GetScope(string path)
@@ -341,20 +667,23 @@ internal static class FolderScan
 
     private static void NoteSkip(Result result, string path, string reason)
     {
-        result.Skipped++;
+        int skipped = result.CountSkip();
         // shortcut: the log keeps the first 200 skips; raise the cap when a fix needs every blocked path.
-        if (result.Skipped <= 200)
+        if (skipped <= 200)
         {
-            result.Log.Add($"{Stamp()} Skipped {path}: {reason}");
+            lock (result.Log) result.Log.Add($"{Stamp()} Skipped {path}: {reason}");
         }
-        else if (result.Skipped == 201)
+        else if (skipped == 201)
         {
-            result.Log.Add($"{Stamp()} Further skipped paths are counted but not listed");
+            lock (result.Log) result.Log.Add($"{Stamp()} Further skipped paths are counted but not listed");
         }
     }
 
-    private static void Finish(Result result, string root) =>
+    private static void Finish(Result result, string root)
+    {
+        result.Names = null;
         result.Log.Add($"{Stamp()} Finished {root}: {result.FolderCount} folders, {result.FileCount} files, {result.Skipped} skipped, {result.Root.Size} bytes");
+    }
 
     private static readonly string[] FirstFolders = ["Users", "Program Files", "Program Files (x86)", "Windows", "Games", "Steam", "XboxGames", "ProgramData"];
 

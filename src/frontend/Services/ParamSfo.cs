@@ -2,10 +2,12 @@ using System.Text;
 
 namespace Cleanup.Services;
 
-/// <summary>Reads the title from a PS3 PARAM.SFO file, the small key/value file that describes an installed game.</summary>
+/// <summary>Reads metadata from the PS3 PARAM.SFO file that describes an installed game.</summary>
 internal static class ParamSfo
 {
-    public static string? ReadTitle(string path)
+    internal sealed record Metadata(string? Title, string? Version);
+
+    public static Metadata? Read(string path)
     {
         try
         {
@@ -17,18 +19,27 @@ internal static class ParamSfo
             long keyTable = BitConverter.ToUInt32(data, 8);
             long dataTable = BitConverter.ToUInt32(data, 12);
             uint entries = BitConverter.ToUInt32(data, 16);
+            if (keyTable < 20 + entries * 16L || dataTable < keyTable || dataTable > data.Length) return null;
+            string? title = null;
+            string? appVersion = null;
+            string? version = null;
             for (int i = 0; i < entries && 20 + i * 16 + 16 <= data.Length; i++)
             {
                 int entry = 20 + i * 16;
-                if (ReadKey(data, keyTable + BitConverter.ToUInt16(data, entry)) != "TITLE") continue;
+                if (BitConverter.ToUInt16(data, entry + 2) is not (0x0004 or 0x0204)) continue;
+                string key = ReadKey(data, keyTable + BitConverter.ToUInt16(data, entry), dataTable);
+                if (key is not ("TITLE" or "APP_VER" or "VERSION")) continue;
 
                 long start = dataTable + BitConverter.ToUInt32(data, entry + 12);
                 long length = BitConverter.ToUInt32(data, entry + 4);
-                if (start + length > data.Length) return null;
-
-                string title = Encoding.UTF8.GetString(data, (int)start, (int)length).TrimEnd('\0', ' ');
-                return title.Length > 0 ? title : null;
+                if (length == 0 || start + length > data.Length) continue;
+                string text = Encoding.UTF8.GetString(data, (int)start, (int)length).Trim('\0', ' ');
+                if (text.Length == 0) continue;
+                if (key == "TITLE") title = text;
+                else if (key == "APP_VER") appVersion = text;
+                else version = text;
             }
+            return new Metadata(title, appVersion ?? version);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -37,11 +48,11 @@ internal static class ParamSfo
         return null;
     }
 
-    private static string ReadKey(byte[] data, long offset)
+    private static string ReadKey(byte[] data, long offset, long limit)
     {
-        if (offset >= data.Length) return "";
+        if (offset >= limit) return "";
         int end = (int)offset;
-        while (end < data.Length && data[end] != 0) end++;
-        return Encoding.ASCII.GetString(data, (int)offset, end - (int)offset);
+        while (end < limit && end - offset < 16 && data[end] != 0) end++;
+        return end < limit && data[end] == 0 ? Encoding.ASCII.GetString(data, (int)offset, end - (int)offset) : "";
     }
 }

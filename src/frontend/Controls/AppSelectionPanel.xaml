@@ -47,16 +47,16 @@
    <StackPanel Spacing="12" Padding="0,0,4,0">
     <StackPanel Spacing="4" Visibility="{x:Bind views:Ui.Collapsed(ViewModel.Selected.CanRemove), Mode=OneWay}">
      <TextBlock Text="{x:Bind ViewModel.Selected.RemoveBlockedReason, Mode=OneWay}" Style="{StaticResource Label}" TextWrapping="Wrap"/>
-     <HyperlinkButton Content="Open Windows Settings" Padding="0" Click="OnWindowsSettingsClick" FontSize="12"/>
+     <HyperlinkButton Content="Open Windows Settings" Padding="0" Click="OnWindowsSettingsClick" FontSize="12" Visibility="{x:Bind views:Ui.Collapsed(ViewModel.Selected.IsGame), Mode=OneWay}"/>
     </StackPanel>
     <Grid ColumnSpacing="12" RowSpacing="12">
      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <StackPanel Spacing="2"><TextBlock Text="Version" Style="{StaticResource Label}"/><TextBlock Text="{x:Bind ViewModel.Selected.VersionText, Mode=OneWay}" Style="{StaticResource Value}"/></StackPanel>
      <StackPanel Grid.Column="1" Spacing="2"><TextBlock Text="Size" Style="{StaticResource Label}"/><TextBlock Text="{x:Bind ViewModel.Selected.SizeDetail, Mode=OneWay}" Style="{StaticResource Value}"/></StackPanel>
-     <StackPanel Grid.Row="1" Spacing="2"><TextBlock Text="Installed" Style="{StaticResource Label}"/><TextBlock Text="{x:Bind ViewModel.Selected.DateDetail, Mode=OneWay}" Style="{StaticResource Value}"/></StackPanel>
+     <StackPanel Grid.Row="1" Spacing="2"><TextBlock Text="{x:Bind ViewModel.Selected.DateDetailLabel, Mode=OneWay}" Style="{StaticResource Label}"/><TextBlock Text="{x:Bind ViewModel.Selected.DateDetail, Mode=OneWay}" Style="{StaticResource Value}"/></StackPanel>
      <StackPanel Grid.Row="1" Grid.Column="1" Spacing="2"><TextBlock Text="Type" Style="{StaticResource Label}"/><TextBlock Text="{x:Bind ViewModel.Selected.TypeText, Mode=OneWay}" Style="{StaticResource Value}"/></StackPanel>
-     <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Spacing="2"><TextBlock Text="Installed for" Style="{StaticResource Label}"/><TextBlock Text="{x:Bind ViewModel.Selected.ScopeText, Mode=OneWay}" Style="{StaticResource Value}"/></StackPanel>
+     <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Spacing="2" Visibility="{x:Bind views:Ui.Collapsed(ViewModel.Selected.IsGame), Mode=OneWay}"><TextBlock Text="Installed for" Style="{StaticResource Label}"/><TextBlock Text="{x:Bind ViewModel.Selected.ScopeText, Mode=OneWay}" Style="{StaticResource Value}"/></StackPanel>
      <StackPanel Grid.Row="3" Grid.ColumnSpan="2" Spacing="2">
       <TextBlock Text="Location" Style="{StaticResource Label}"/>
       <HyperlinkButton x:Name="InstallLocationLink" Padding="0" MinHeight="0" MinWidth="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="OnLocationClick"
@@ -65,7 +65,27 @@
       </HyperlinkButton>
       <TextBlock Text="{x:Bind ViewModel.Selected.LocationText, Mode=OneWay}" Style="{StaticResource Value}" Visibility="{x:Bind views:Ui.Collapsed(ViewModel.Selected.HasLocation), Mode=OneWay}"/>
      </StackPanel>
+     <StackPanel Grid.Row="4" Grid.ColumnSpan="2" Spacing="2" Visibility="{x:Bind views:Ui.Visible(ViewModel.Selected.HasGameFile), Mode=OneWay}">
+      <TextBlock Text="Game file" Style="{StaticResource Label}"/>
+      <TextBlock Text="{x:Bind ViewModel.Selected.GameFileName, Mode=OneWay}" Style="{StaticResource Value}" TextWrapping="Wrap" ToolTipService.ToolTip="{x:Bind ViewModel.Selected.Record.GameFile, Mode=OneWay}"/>
+     </StackPanel>
     </Grid>
+    <StackPanel Spacing="2" Visibility="{x:Bind views:Ui.Visible(ViewModel.Selected.HasGameIdentity), Mode=OneWay}">
+     <TextBlock Text="Game ID" Style="{StaticResource Label}"/>
+     <TextBlock Text="{x:Bind ViewModel.Selected.GameIdentity, Mode=OneWay}" Style="{StaticResource Value}"/>
+    </StackPanel>
+    <StackPanel Spacing="2" Visibility="{x:Bind views:Ui.Visible(ViewModel.Selected.HasInstallSource), Mode=OneWay}">
+     <TextBlock Text="Install source" Style="{StaticResource Label}"/>
+     <TextBlock Text="{x:Bind ViewModel.Selected.Record.InstallSource, Mode=OneWay}" Style="{StaticResource Value}"/>
+    </StackPanel>
+    <StackPanel Spacing="2" Visibility="{x:Bind views:Ui.Visible(ViewModel.Selected.HasPlayDetails), Mode=OneWay}">
+     <TextBlock Text="{x:Bind ViewModel.Selected.PlayDetailLabel, Mode=OneWay}" Style="{StaticResource Label}"/>
+     <TextBlock Text="{x:Bind ViewModel.Selected.PlayDetail, Mode=OneWay}" Style="{StaticResource Value}"/>
+    </StackPanel>
+    <StackPanel Spacing="2" Visibility="{x:Bind views:Ui.Visible(ViewModel.Selected.HasWindowsLaunch), Mode=OneWay}">
+     <TextBlock Text="Last launch · Windows" Style="{StaticResource Label}"/>
+     <TextBlock Text="{x:Bind ViewModel.Selected.WindowsLaunchDetail, Mode=OneWay}" Style="{StaticResource Value}"/>
+    </StackPanel>
    </StackPanel>
   </ScrollViewer>
 

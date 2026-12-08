@@ -47,8 +47,12 @@ Elevating the main window is opt-in and stays within these limits:
   window, where the switch can be turned off.
 - **One restart, no loop.** `--elevate-restart` skips the setting check and waits up to
   15 seconds for the previous window to release the single-instance lock.
-- **No separate privileged code path.** The elevated window runs the same frontend and
-  Rust core. Previews, confirmations, organizer path guards (Windows, program,
+- **The elevated window owns the fast NTFS scan.** On fixed NTFS volumes, Folders can
+  read the file table through a read-only volume handle. It publishes results only
+  after the volume layout and records were checked and falls back to directory enumeration
+  when it cannot complete that scan. Results stay in memory and retain the existing
+  protected-folder exclusions. The elevated window runs the same frontend and Rust core.
+  Previews, confirmations, organizer path guards (Windows, program,
   ProgramData and app data folders are refused), reparse and identity checks,
   one-use leftover approvals, and journaled undo apply unchanged.
 

@@ -169,7 +169,7 @@ pub fn capture_time<R: Read + Seek>(
     local_time: impl Fn(u64) -> Option<CaptureTime>,
 ) -> Option<CaptureTime> {
     match extension {
-        "jpg" | "jpeg" => {
+        "jpg" | "jpeg" | "jfif" => {
             let end = file.seek(SeekFrom::End(0)).ok()?;
             jpeg(file, 0, end)
         }
@@ -183,10 +183,10 @@ pub fn capture_time<R: Read + Seek>(
         "heic" | "heif" | "avif" => heif(file),
         "png" => png(file),
         "webp" => webp(file),
-        "mp4" | "mov" | "m4v" | "3gp" => quicktime(file, local_time),
+        "mp4" | "mov" | "m4v" | "3gp" | "3g2" => quicktime(file, local_time),
         "mkv" | "webm" => matroska_ticks(file).and_then(local_time),
         "avi" => avi(file),
-        "wmv" => asf_ticks(file).and_then(local_time),
+        "wmv" | "asf" => asf_ticks(file).and_then(local_time),
         _ => None,
     }
 }

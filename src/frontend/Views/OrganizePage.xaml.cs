@@ -129,6 +129,20 @@ public sealed partial class OrganizePage : Page
         catch (Exception error) { Show(InfoBarSeverity.Error, "Couldn't read the dropped folder", error.Message); }
     }
 
+    /// <summary>Inside the Organize tabs, whose header already names the section.</summary>
+    internal void UseAsTab()
+    {
+        PageTitle.Visibility = Visibility.Collapsed;
+        PageRoot.Padding = new Thickness(24, 4, 24, 24);
+    }
+
+    internal Task OpenFolderFromScanAsync(string path)
+    {
+        if (!_busy && !_choosingFolder) return OpenFolderAsync(path);
+        Show(InfoBarSeverity.Informational, "Organize is busy", "Finish the current operation before reviewing another folder.");
+        return Task.CompletedTask;
+    }
+
     private async Task OpenFolderAsync(string path)
     {
         if (_busy) return;

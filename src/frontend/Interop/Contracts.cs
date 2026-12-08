@@ -26,6 +26,36 @@ public sealed class AppRecord
     public DateTime? LastRun { get; init; }
 
     [JsonIgnore]
+    public DateTime? LastUpdated { get; init; }
+
+    [JsonIgnore]
+    public string? FallbackIconSource { get; init; }
+
+    [JsonIgnore]
+    public string? ArtworkStem { get; init; }
+
+    [JsonIgnore]
+    public string? ArtworkPath { get; init; }
+
+    [JsonIgnore]
+    public string? GameFile { get; init; }
+
+    [JsonIgnore]
+    public string? GameExecutable { get; init; }
+
+    [JsonIgnore]
+    public string? GameIdentifier { get; init; }
+
+    [JsonIgnore]
+    public string? GameRegion { get; init; }
+
+    [JsonIgnore]
+    public string? InstallSource { get; init; }
+
+    [JsonIgnore]
+    public string? InventoryId { get; init; }
+
+    [JsonIgnore]
     public string Summary =>
         string.Join("  ·  ", new[] { Publisher, Version, $"{Technology} ({Scope})" }.Where(s => !string.IsNullOrEmpty(s)));
 }
