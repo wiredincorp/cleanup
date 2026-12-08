@@ -65,6 +65,7 @@ $existing = Join-Path $destination 'Doc\unicode-日本.txt'
 [IO.File]::WriteAllText($existing,'Existing file must not be overwritten')
 Connect-CleanupUi (Get-Process Cleanup | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1).Id
 Select-CleanupUi Organize
+Select-CleanupUi Files
 Start-Sleep -Milliseconds 300
 if (Find-CleanupUi 'Change folder' Button) { Invoke-CleanupUi 'Change folder' }
 if (Find-CleanupUi 'Organize another folder' Button) { Invoke-CleanupUi 'Organize another folder' }
@@ -135,6 +136,7 @@ if ($UndoThroughHistory) {
     Invoke-CleanupUi 'Close history details'
     Set-CleanupUiText 'Search history' ''
     Select-CleanupUi Organize
+    Select-CleanupUi Files
 } else {
     Invoke-CleanupUi Undo
     Invoke-CleanupUi 'Undo moves' PrimaryButton

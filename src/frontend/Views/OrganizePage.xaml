@@ -12,9 +12,9 @@
  </Page.Resources>
 
  <!-- One step at a time: choose a folder, review the moves, done. -->
- <Grid Padding="24,16,24,24" RowSpacing="12" Background="Transparent">
+ <Grid x:Name="PageRoot" Padding="24,16,24,24" RowSpacing="12" Background="Transparent">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-  <Grid><TextBlock Text="Organize" Style="{StaticResource TitleTextBlockStyle}"/><Button x:Name="CancelButton" Content="Cancel" Click="OnCancelClick" HorizontalAlignment="Right" Visibility="Collapsed"/></Grid>
+  <Grid><TextBlock x:Name="PageTitle" Text="Organize" Style="{StaticResource TitleTextBlockStyle}"/><Button x:Name="CancelButton" Content="Cancel" Click="OnCancelClick" HorizontalAlignment="Right" Visibility="Collapsed"/></Grid>
   <InfoBar x:Name="Status" Grid.Row="1" IsOpen="False" IsClosable="True" CornerRadius="8"/>
 
   <Grid Grid.Row="2">

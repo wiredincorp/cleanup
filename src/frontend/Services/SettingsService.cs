@@ -55,12 +55,28 @@ public sealed class AppSettings
 
     /// <summary>Date folders for Photos and Videos.</summary>
     public string MediaDateFolders { get; set; } = "yearMonth";
-    public bool MediaIncludeSubfolders { get; set; }
+    public bool MediaIncludeSubfolders { get; set; } = true;
+    public bool MediaSubfoldersDefaultApplied { get; set; }
     public bool PhotosIncludeVideos { get; set; }
     public bool VideosIncludePhotos { get; set; }
     public bool MediaScreenshotsFolder { get; set; }
     public bool MediaRenameByDate { get; set; }
     public bool MediaFindDuplicates { get; set; }
+
+    /// <summary>Photos and Videos layout: "compact" (dense squares), "cards", or "list".</summary>
+    public string MediaGalleryLayout { get; set; } = "cards";
+
+    /// <summary>Target edge of a compact tile in pixels; Ctrl+wheel changes it.</summary>
+    public int MediaTileSize { get; set; } = 112;
+
+    /// <summary>The Organize tab shown last: organize (files), photos or videos.</summary>
+    public string OrganizeTab { get; set; } = "organize";
+
+    /// <summary>The sidebar shows only icons.</summary>
+    public bool SidebarCollapsed { get; set; }
+
+    /// <summary>Looks for a newer release once, shortly after launch, and shows an Update button when there is one.</summary>
+    public bool CheckForUpdatesAutomatically { get; set; } = true;
 
     /// <summary>
     /// Folders searched for emulators and their game files. Launcher libraries are found independently.
@@ -108,12 +124,18 @@ public static class SettingsService
         {
             if (File.Exists(FilePath))
             {
-                return JsonSerializer.Deserialize(File.ReadAllText(FilePath), SettingsJsonContext.Default.AppSettings) ?? new AppSettings();
+                var loaded = JsonSerializer.Deserialize(File.ReadAllText(FilePath), SettingsJsonContext.Default.AppSettings) ?? new AppSettings();
+                if (!loaded.MediaSubfoldersDefaultApplied)
+                {
+                    loaded.MediaIncludeSubfolders = true;
+                    loaded.MediaSubfoldersDefaultApplied = true;
+                }
+                return loaded;
             }
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {
         }
-        return new AppSettings();
+        return new AppSettings { MediaSubfoldersDefaultApplied = true };
     }
 }

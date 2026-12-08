@@ -4,12 +4,17 @@ using System.Text.Json;
 namespace Cleanup.Services;
 
 /// <summary>
-/// Finds a newer desktop release on GitHub. Runs only when the person asks;
-/// the app makes no background network requests.
+/// Finds a newer desktop release on GitHub: once shortly after launch (unless turned off in
+/// Settings) and whenever the person asks. It is the app's only background network request.
 /// </summary>
 internal static class UpdateCheck
 {
     public sealed record Release(ReleaseVersion Version, string Tag, Uri Page);
+
+    /// <summary>Raised when a check finds a newer release, so the title bar can offer it.</summary>
+    public static event Action<Release>? Found;
+
+    public static void Announce(Release release) => Found?.Invoke(release);
 
     /// <summary>The newest published release newer than <paramref name="current"/>, or null when up to date.</summary>
     public static async Task<Release?> FindNewerAsync(Uri repository, ReleaseVersion current, CancellationToken cancellation = default)

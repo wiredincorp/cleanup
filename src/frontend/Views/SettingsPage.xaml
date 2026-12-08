@@ -10,13 +10,17 @@
             <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
             <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="8" />
-            <Setter Property="Padding" Value="16,12,16,12" />
-            <Setter Property="MinHeight" Value="68" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="16,14" />
+            <Setter Property="MinHeight" Value="64" />
             <Setter Property="ColumnSpacing" Value="16" />
         </Style>
-        <Style x:Key="SectionStyle" BasedOn="{StaticResource BodyStrongTextBlockStyle}" TargetType="TextBlock">
-            <Setter Property="Margin" Value="0,20,0,6" />
+        <Style x:Key="SectionHeaderStyle" BasedOn="{StaticResource BodyStrongTextBlockStyle}" TargetType="TextBlock">
+            <Setter Property="Margin" Value="2,20,0,4" />
+        </Style>
+        <Style x:Key="SectionSubtitleStyle" BasedOn="{StaticResource CaptionTextBlockStyle}" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Setter Property="Margin" Value="2,0,0,8" />
         </Style>
         <Style x:Key="DescriptionStyle" BasedOn="{StaticResource CaptionTextBlockStyle}" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -25,10 +29,85 @@
     </Page.Resources>
 
     <ScrollViewer HorizontalContentAlignment="Stretch" Padding="0">
-        <StackPanel Padding="24,16,24,24" HorizontalAlignment="Stretch" Spacing="4">
-            <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Settings" />
+        <StackPanel Padding="24,16,24,32" HorizontalAlignment="Stretch" MaxWidth="920" Spacing="6">
+            <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Settings" Margin="0,0,0,8" />
 
-            <TextBlock Style="{StaticResource SectionStyle}" Text="Appearance" />
+            <!-- 1. ABOUT & UPDATES (Hero card at the very top, with luh geek right alongside cleanup) -->
+            <Grid Style="{StaticResource SettingCardStyle}" Padding="20" RowSpacing="16">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Brand header row: logo + cleanup identity + luh geek button in the same section -->
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <controls:BrandMark x:Name="AboutLogo" Width="52" Height="52" VerticalAlignment="Center" AutomationProperties.Name="cleanup logo" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="cleanup" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <Border VerticalAlignment="Center" CornerRadius="10" Padding="9,2"
+                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                <TextBlock x:Name="BuildChannelText" Text="Desktop preview" FontSize="11"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="Remove applications, analyze disk usage, and browse or organize media." TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
+                            <TextBlock x:Name="VersionText" Style="{StaticResource DescriptionStyle}" IsTextSelectionEnabled="True" />
+                            <TextBlock Text="·" Style="{StaticResource DescriptionStyle}" />
+                            <TextBlock x:Name="CoreText" Style="{StaticResource DescriptionStyle}" IsTextSelectionEnabled="True" />
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button CornerRadius="6" Padding="14,7" Content="luh geek" Click="OnCreditsClick"
+                                ToolTipService.ToolTip="Credits" />
+                        <Button x:Name="CheckUpdatesButton" Style="{StaticResource AccentButtonStyle}"
+                                CornerRadius="6" Padding="14,7" Content="Check for updates" Click="OnCheckUpdatesClick" />
+                    </StackPanel>
+                </Grid>
+
+                <Border Grid.Row="1" Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                <!-- Update status + links + license bar -->
+                <Grid Grid.Row="2" ColumnSpacing="16" RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock x:Name="UpdateStatus" Grid.ColumnSpan="2"
+                               Text="Checks GitHub for a newer release. Updating keeps your settings and history."
+                               TextWrapping="Wrap" Style="{StaticResource DescriptionStyle}" AutomationProperties.LiveSetting="Polite" />
+
+                    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <HyperlinkButton x:Name="GitHubLink" Content="GitHub" Visibility="Collapsed" Padding="8,4" />
+                        <HyperlinkButton x:Name="WebsiteLink" Content="Website" Visibility="Collapsed" Padding="8,4" />
+                        <HyperlinkButton x:Name="DiscordSupportLink" Content="Discord support" Visibility="Collapsed" Padding="8,4" />
+                        <HyperlinkButton x:Name="ReleaseDownloadsLink" Content="Latest release" Visibility="Collapsed" Padding="8,4" />
+                    </StackPanel>
+                    <TextBlock Grid.Row="1" Grid.Column="1" VerticalAlignment="Center"
+                               Text="MIT licensed · © (wired-in) community" Style="{StaticResource DescriptionStyle}" />
+                </Grid>
+            </Grid>
+
+            <!-- 2. APPEARANCE -->
+            <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="Appearance" />
+            <TextBlock Style="{StaticResource SectionSubtitleStyle}" Text="Customize theme, window translucency, and accent colors." />
+
+            <InfoBar x:Name="SettingsStatus" IsOpen="False" Severity="Error" CornerRadius="8" />
+
             <Grid Style="{StaticResource SettingCardStyle}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -36,9 +115,9 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <FontIcon VerticalAlignment="Center" Glyph="&#xE790;" />
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                     <TextBlock Text="Theme" />
-                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="Dark is the default. Colors follow your Windows accent color." />
+                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="Dark is the default. Colors follow your Windows accent unless overridden below." />
                 </StackPanel>
                 <ComboBox x:Name="ThemeBox" Grid.Column="2" MinWidth="190" VerticalAlignment="Center" SelectionChanged="OnThemeChanged">
                     <x:String>Dark</x:String>
@@ -46,6 +125,7 @@
                     <x:String>Use Windows setting</x:String>
                 </ComboBox>
             </Grid>
+
             <Grid Style="{StaticResource SettingCardStyle}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -53,9 +133,9 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <FontIcon VerticalAlignment="Center" Glyph="&#xE771;" />
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                     <TextBlock Text="Window background" />
-                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="Windows switches to a solid background automatically when transparency effects are off." />
+                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="Switches to a solid surface automatically when Windows transparency effects are off." />
                 </StackPanel>
                 <ComboBox x:Name="BackdropBox" Grid.Column="2" MinWidth="190" VerticalAlignment="Center" SelectionChanged="OnBackdropChanged">
                     <x:String>Acrylic</x:String>
@@ -64,51 +144,111 @@
                 </ComboBox>
             </Grid>
 
-            <Grid Style="{StaticResource SettingCardStyle}">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <StackPanel VerticalAlignment="Center"><TextBlock Text="Custom accent"/><TextBlock Style="{StaticResource DescriptionStyle}" Text="Use your own color, or turn this off to follow Windows."/></StackPanel>
-                <ToggleSwitch x:Name="CustomAccentToggle" Grid.Column="1" Width="40" MinWidth="0" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="" OffContent="" AutomationProperties.Name="Use custom accent" Toggled="OnCustomAccentToggled"/>
-            </Grid>
-            <Grid x:Name="AcrylicOptions" Style="{StaticResource SettingCardStyle}" RowSpacing="16">
-                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <StackPanel VerticalAlignment="Center"><TextBlock Text="Acrylic tint"/><TextBlock Style="{StaticResource DescriptionStyle}" Text="Color the entire window and logo, including the title bar."/></StackPanel>
-                <ComboBox x:Name="TintPresetBox" Grid.Column="1" MinWidth="190" AutomationProperties.Name="Acrylic tint" SelectionChanged="OnTintPresetChanged"/>
-                <StackPanel x:Name="TintCustomEditor" Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8">
-                    <TextBox x:Name="TintHexBox" Width="140" PlaceholderText="#36264D" AutomationProperties.Name="Acrylic tint color"/>
-                    <Button Content="Apply tint" Click="OnApplyTintClick"/>
-                    <Button Content="Choose color" Click="OnChooseTintClick"/>
-                    <Border x:Name="TintSwatch" Width="28" Height="28" CornerRadius="6"/>
+            <!-- Acrylic Tint (nested directly under Window background where it belongs) -->
+            <Grid x:Name="AcrylicOptions" Style="{StaticResource SettingCardStyle}" RowSpacing="14">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <FontIcon VerticalAlignment="Center" Glyph="&#xE793;" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="Acrylic tint" />
+                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="Tint the window backdrop and logo across the entire shell." />
                 </StackPanel>
-                <Grid x:Name="TintSliders" Grid.Row="2" Grid.ColumnSpan="2" ColumnSpacing="28">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <Slider x:Name="TintStrengthSlider" Header="Tint strength" AutomationProperties.Name="Tint strength" Minimum="0" Maximum="100" StepFrequency="1" ValueChanged="OnTintSliderChanged"/>
-                    <Slider x:Name="BackgroundVisibilitySlider" Grid.Column="1" Header="Background visibility" AutomationProperties.Name="Background visibility" Minimum="0" Maximum="100" StepFrequency="1" ValueChanged="OnTintSliderChanged"/>
+                <ComboBox x:Name="TintPresetBox" Grid.Column="2" MinWidth="190" AutomationProperties.Name="Acrylic tint" SelectionChanged="OnTintPresetChanged" />
+                <StackPanel x:Name="TintCustomEditor" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8">
+                    <TextBox x:Name="TintHexBox" Width="140" PlaceholderText="#36264D" AutomationProperties.Name="Acrylic tint color" />
+                    <Button Content="Apply tint" Click="OnApplyTintClick" />
+                    <Button Content="Choose color" Click="OnChooseTintClick" />
+                    <Border x:Name="TintSwatch" Width="28" Height="28" CornerRadius="6" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" />
+                </StackPanel>
+                <Grid x:Name="TintSliders" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" ColumnSpacing="28">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Slider x:Name="TintStrengthSlider" Header="Tint strength" AutomationProperties.Name="Tint strength" Minimum="0" Maximum="100" StepFrequency="1" ValueChanged="OnTintSliderChanged" />
+                    <Slider x:Name="BackgroundVisibilitySlider" Grid.Column="1" Header="Background visibility" AutomationProperties.Name="Background visibility" Minimum="0" Maximum="100" StepFrequency="1" ValueChanged="OnTintSliderChanged" />
                 </Grid>
             </Grid>
-            <StackPanel x:Name="AccentEditor" Orientation="Horizontal" Spacing="8" Margin="16,8,16,4">
-                <TextBox x:Name="AccentHexBox" Width="160" Header="Accent color" PlaceholderText="#3B82F6" AutomationProperties.Name="Custom accent color"/>
-                <Button Content="Apply color" VerticalAlignment="Bottom" Click="OnApplyAccentClick"/>
-                <Button Content="Choose color" VerticalAlignment="Bottom" Click="OnChooseAccentClick"/>
-                <Border x:Name="AccentSwatch" Width="28" Height="28" CornerRadius="6" VerticalAlignment="Bottom" Margin="0,0,0,2"/>
-            </StackPanel>
-            <InfoBar x:Name="SettingsStatus" IsOpen="False" Severity="Error" />
 
-            <TextBlock Style="{StaticResource SectionStyle}" Text="Games and emulators" />
+            <!-- Custom Accent (self-contained card: editor lives INSIDE the same card!) -->
             <Grid Style="{StaticResource SettingCardStyle}" RowSpacing="12">
-                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                <StackPanel>
-                    <TextBlock Text="Emulator and game folders" />
-                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="Installed Steam, Epic Games, GOG, and Xbox games are found automatically. Add folders to find emulators and their game files." />
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <FontIcon VerticalAlignment="Center" Glyph="&#xE2B1;" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="Custom accent color" />
+                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="Pick your own highlight color, or leave this off to follow Windows." />
                 </StackPanel>
-                <ListView x:Name="GameFolderList" Grid.Row="1" MaxHeight="180" SelectionMode="Single" AutomationProperties.Name="Emulator and game folders" />
-                <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">
+                <ToggleSwitch x:Name="CustomAccentToggle" Grid.Column="2" Width="40" MinWidth="0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                              OnContent="" OffContent="" AutomationProperties.Name="Use custom accent" Toggled="OnCustomAccentToggled" />
+                <StackPanel x:Name="AccentEditor" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8">
+                    <TextBox x:Name="AccentHexBox" Width="150" PlaceholderText="#3B82F6" AutomationProperties.Name="Custom accent color" />
+                    <Button Content="Apply color" Click="OnApplyAccentClick" />
+                    <Button Content="Choose color" Click="OnChooseAccentClick" />
+                    <Border x:Name="AccentSwatch" Width="28" Height="28" CornerRadius="6" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" />
+                </StackPanel>
+            </Grid>
+
+            <!-- 3. LIBRARIES & MEDIA -->
+            <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="Libraries &amp; media" />
+            <TextBlock Style="{StaticResource SectionSubtitleStyle}" Text="Control where Cleanup discovers games, emulators, photos, and videos." />
+
+            <Grid Style="{StaticResource SettingCardStyle}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <FontIcon VerticalAlignment="Center" Glyph="&#xE8B9;" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="Scan subfolders in Photos and Videos" />
+                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="Automatically discover and preview media nested up to eight levels deep." />
+                </StackPanel>
+                <ToggleSwitch x:Name="MediaSubfoldersToggle" Grid.Column="2" Width="40" MinWidth="0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                              OnContent="" OffContent="" AutomationProperties.Name="Scan subfolders in Photos and Videos" Toggled="OnMediaSubfoldersToggled" />
+            </Grid>
+
+            <Grid Style="{StaticResource SettingCardStyle}" RowSpacing="12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <FontIcon VerticalAlignment="Top" Margin="0,2,0,0" Glyph="&#xE7FC;" />
+                <StackPanel Grid.Column="1" Spacing="2">
+                    <TextBlock Text="Emulator and custom game folders" />
+                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="Installed Steam, Epic Games, GOG, and Xbox titles are detected automatically. Add extra folders for emulators and ROM libraries." />
+                </StackPanel>
+                <ListView x:Name="GameFolderList" Grid.Row="1" Grid.Column="1" MaxHeight="160" SelectionMode="Single" AutomationProperties.Name="Emulator and game folders" />
+                <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="8">
                     <Button Content="Add folder" Click="OnAddGameFolderClick" />
                     <Button Content="Remove selected" Click="OnRemoveGameFolderClick" />
                 </StackPanel>
             </Grid>
 
-            <TextBlock Style="{StaticResource SectionStyle}" Text="Administrator" />
+            <!-- 4. SYSTEM & DIAGNOSTICS -->
+            <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="System &amp; diagnostics" />
+            <TextBlock Style="{StaticResource SectionSubtitleStyle}" Text="Manage elevation privileges and technical history output." />
+
             <Grid Style="{StaticResource SettingCardStyle}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -116,14 +256,14 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <FontIcon VerticalAlignment="Center" Glyph="&#xE7EF;" />
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                     <TextBlock Text="Always run as administrator" />
-                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="Turn this off if it was enabled by accident. The next time cleanup opens, it starts as a normal account. This session stays as it is." />
+                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="Enables fast NTFS MFT disk scans, deeper app size measurement, and Windows activity history on launch. Changes take effect next launch." />
                 </StackPanel>
-                <ToggleSwitch x:Name="AdminToggle" Grid.Column="2" Width="40" MinWidth="0" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="" OffContent="" AutomationProperties.Name="Always run as administrator" Toggled="OnAdminToggled" />
+                <ToggleSwitch x:Name="AdminToggle" Grid.Column="2" Width="40" MinWidth="0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                              OnContent="" OffContent="" AutomationProperties.Name="Always run as administrator" Toggled="OnAdminToggled" />
             </Grid>
 
-            <TextBlock Style="{StaticResource SectionStyle}" Text="Details" />
             <Grid Style="{StaticResource SettingCardStyle}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -131,54 +271,27 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <FontIcon VerticalAlignment="Center" Glyph="&#xE943;" />
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                     <TextBlock Text="Show history diagnostics" />
-                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="Show diagnostic information in History. App technical details are available from each app's right-click menu." />
+                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="Include technical audit details in History entries. App technical details are always available via right-click." />
                 </StackPanel>
-                <ToggleSwitch x:Name="AdvancedToggle" Grid.Column="2" Width="40" MinWidth="0" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="" OffContent="" AutomationProperties.Name="Show history diagnostics" Toggled="OnAdvancedToggled" />
+                <ToggleSwitch x:Name="AdvancedToggle" Grid.Column="2" Width="40" MinWidth="0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                              OnContent="" OffContent="" AutomationProperties.Name="Show history diagnostics" Toggled="OnAdvancedToggled" />
             </Grid>
 
-            <TextBlock Style="{StaticResource SectionStyle}" Text="About" />
-            <Grid Style="{StaticResource SettingCardStyle}" Padding="20" ColumnSpacing="16" RowSpacing="16">
-                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Grid Style="{StaticResource SettingCardStyle}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <controls:BrandMark x:Name="AboutLogo" Width="48" Height="48" VerticalAlignment="Center" AutomationProperties.Name="cleanup logo" />
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <TextBlock Text="cleanup" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
-                        <Border VerticalAlignment="Center" CornerRadius="10" Padding="8,2" Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                            <TextBlock x:Name="BuildChannelText" Text="Development build" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        </Border>
-                    </StackPanel>
-                    <TextBlock Text="Remove applications and organize folders." TextWrapping="Wrap" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBlock x:Name="VersionText" Style="{StaticResource DescriptionStyle}" IsTextSelectionEnabled="True" />
-                        <TextBlock Text="·" Style="{StaticResource DescriptionStyle}" />
-                        <TextBlock x:Name="CoreText" Style="{StaticResource DescriptionStyle}" IsTextSelectionEnabled="True" />
-                    </StackPanel>
+                <FontIcon VerticalAlignment="Center" Glyph="&#xE896;" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="Check for updates at launch" />
+                    <TextBlock Style="{StaticResource DescriptionStyle}" Text="Asks GitHub once, a few seconds after cleanup opens, and shows Update in the title bar when a newer release is out. Nothing else is sent." />
                 </StackPanel>
-                <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnSpacing="16">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock Text="An independent, open-source project. MIT licensed." TextWrapping="Wrap" VerticalAlignment="Center" Style="{StaticResource DescriptionStyle}"/>
-                    <Button Grid.Column="1" CornerRadius="6" Padding="16,7" Content="luh geek" Click="OnCreditsClick"/>
-                </Grid>
-                <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Spacing="12">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <HyperlinkButton x:Name="DiscordSupportLink" Content="Discord support" Visibility="Collapsed" />
-                        <HyperlinkButton x:Name="GitHubLink" Content="GitHub" Visibility="Collapsed" />
-                        <HyperlinkButton x:Name="WebsiteLink" Content="Website" Visibility="Collapsed" />
-                    </StackPanel>
-                    <TextBlock Text="©(wired-in) community" Style="{StaticResource DescriptionStyle}" />
-                    <TextBlock x:Name="UpdateStatus" Text="Release installations check for signed updates on launch." TextWrapping="Wrap" Style="{StaticResource DescriptionStyle}" AutomationProperties.LiveSetting="Polite" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button x:Name="CheckUpdatesButton" Content="Check for updates" Click="OnCheckUpdatesClick" />
-                        <HyperlinkButton x:Name="ReleaseDownloadsLink" Content="Latest release" Visibility="Collapsed" />
-                    </StackPanel>
-                </StackPanel>
+                <ToggleSwitch x:Name="AutoUpdateToggle" Grid.Column="2" Width="40" MinWidth="0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                              OnContent="" OffContent="" AutomationProperties.Name="Check for updates at launch" Toggled="OnAutoUpdateToggled" />
             </Grid>
         </StackPanel>
     </ScrollViewer>

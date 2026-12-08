@@ -6,7 +6,7 @@
 param(
     [Parameter(Mandatory)] [string] $ExecutablePath,
     [ValidateRange(1, 100)] [int] $Runs = 10,
-    [ValidateSet('Folders', 'Applications')] [string[]] $Pages = @('Folders', 'Applications'),
+    [ValidateSet('Disk analyzer', 'Applications')] [string[]] $Pages = @('Disk analyzer', 'Applications'),
     [ValidateRange(100, 30000)] [int] $CloseLimitMilliseconds = 3000
 )
 $ErrorActionPreference = 'Stop'
@@ -45,7 +45,7 @@ $results = foreach ($page in $Pages) {
             if (-not (Find-CleanupUi 'cleanup (test copy)' 'Text')) { throw 'This build does not protect its test copy; refusing to continue.' }
             Select-CleanupUi $page
             # Vary the delay so closing lands at different points of the background work.
-            Start-Sleep -Milliseconds $(if ($page -eq 'Folders') { 1500 + 300 * ($run % 10) } else { 100 + 150 * ($run % 10) })
+            Start-Sleep -Milliseconds $(if ($page -eq 'Disk analyzer') { 1500 + 300 * ($run % 10) } else { 100 + 150 * ($run % 10) })
             $closing = [Diagnostics.Stopwatch]::StartNew()
             if (-not [CleanupUiNative]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'The close request failed.' }
             $gone = -1

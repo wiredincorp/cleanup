@@ -46,7 +46,7 @@ Select-CleanupUi Applications
 Set-CleanupUiText 'Search apps' ''
 $deadline=[DateTime]::UtcNow.AddSeconds(5)
 do {
-    $rows=@(Find-CleanupUi -Name '*' -Type ListItem | Where-Object {$_.Current.Name -notin @('Applications','Organize','History','Settings')})
+    $rows=@(Find-CleanupUi -Name '*' -Type ListItem | Where-Object {$_.Current.Name -notin @('Core','Applications','Organize','Disk analyzer','History','Settings','Files','Photos','Videos')})
     if ($rows.Count -ge 9) { break }
     Start-Sleep -Milliseconds 100
 } while ([DateTime]::UtcNow -lt $deadline)

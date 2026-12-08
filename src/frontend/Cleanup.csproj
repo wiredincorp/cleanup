@@ -11,6 +11,10 @@
     <Company>cleanup contributors</Company>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <AssemblyName>Cleanup</AssemblyName>
+    <!-- The release this branch builds. Release packaging passes its own Version and
+         informational version (for example 0.1.8-rc.1); local builds show this one
+         instead of the SDK default of 1.0.0. -->
+    <Version>0.1.8</Version>
     <InformationalVersion Condition="'$(CleanupReleaseInformationalVersion)' != ''">$(CleanupReleaseInformationalVersion)</InformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\Cleanup.ico</ApplicationIcon>

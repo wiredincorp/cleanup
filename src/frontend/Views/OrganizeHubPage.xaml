@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Cleanup.Views.OrganizeHubPage"
+    NavigationCacheMode="Required"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Files, Photos and Videos as tabs of one section. Each tab keeps its state while
+         the others are shown, and the next one slides in from the side it sits on. -->
+    <Grid Background="Transparent">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Grid Padding="24,16,24,4" ColumnSpacing="16">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock Text="Organize" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center"/>
+
+            <!-- Segmented control: a raised thumb glides under the chosen segment. -->
+            <Border Grid.Column="1" VerticalAlignment="Center" Padding="3" CornerRadius="10"
+                    Background="{ThemeResource ControlAltFillColorSecondaryBrush}"
+                    BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1">
+                <Grid>
+                    <Border x:Name="Thumb" Width="104" HorizontalAlignment="Left" CornerRadius="7"
+                            Background="{ThemeResource ControlFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource ControlElevationBorderBrush}" BorderThickness="1"/>
+                    <ListView x:Name="Tabs" SelectionMode="Single" IsMultiSelectCheckBoxEnabled="False"
+                              SelectionChanged="OnTabChanged" AutomationProperties.Name="Organize sections"
+                              ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Hidden"
+                              ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden">
+                        <ListView.Resources>
+                            <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="Transparent"/>
+                            <SolidColorBrush x:Key="ListViewItemBackgroundPressed" Color="Transparent"/>
+                            <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="Transparent"/>
+                            <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="Transparent"/>
+                            <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="Transparent"/>
+                            <SolidColorBrush x:Key="ListViewItemSelectionIndicatorBrush" Color="Transparent"/>
+                            <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPointerOverBrush" Color="Transparent"/>
+                            <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPressedBrush" Color="Transparent"/>
+                            <Thickness x:Key="ListViewItemSelectionIndicatorMargin">0</Thickness>
+                        </ListView.Resources>
+                        <ListView.ItemsPanel>
+                            <ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                        </ListView.ItemsPanel>
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                                <Setter Property="Width" Value="104"/>
+                                <Setter Property="MinWidth" Value="0"/>
+                                <Setter Property="MinHeight" Value="30"/>
+                                <Setter Property="Height" Value="30"/>
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Margin" Value="0"/>
+                                <Setter Property="CornerRadius" Value="7"/>
+                                <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                                <Setter Property="UseSystemFocusVisuals" Value="True"/>
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListViewItem Tag="organize" AutomationProperties.Name="Files" ToolTipService.ToolTip="Sort a folder's files by type or date (Ctrl+1)">
+                            <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE8B7;" FontSize="13"/><TextBlock Text="Files" FontSize="13"/></StackPanel>
+                        </ListViewItem>
+                        <ListViewItem Tag="photos" AutomationProperties.Name="Photos" ToolTipService.ToolTip="Sort photos into date folders (Ctrl+2)">
+                            <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE8B9;" FontSize="13"/><TextBlock Text="Photos" FontSize="13"/></StackPanel>
+                        </ListViewItem>
+                        <ListViewItem Tag="videos" AutomationProperties.Name="Videos" ToolTipService.ToolTip="Sort videos into date folders (Ctrl+3)">
+                            <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE714;" FontSize="13"/><TextBlock Text="Videos" FontSize="13"/></StackPanel>
+                        </ListViewItem>
+                    </ListView>
+                </Grid>
+            </Border>
+        </Grid>
+        <Grid x:Name="Host" Grid.Row="1"/>
+    </Grid>
+</Page>

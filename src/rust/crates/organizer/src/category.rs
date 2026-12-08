@@ -28,11 +28,11 @@ impl Category {
 /// Category for a lower-case extension without the dot.
 pub fn categorize(extension: &str) -> Category {
     match extension {
-        "jpg" | "jpeg" | "png" | "gif" | "bmp" | "webp" | "heic" | "heif" | "tif" | "tiff"
-        | "svg" | "ico" | "raw" | "cr2" | "nef" | "arw" | "dng" | "avif" | "psd" | "cr3"
-        | "orf" | "rw2" | "raf" | "pef" | "srw" | "nrw" => Category::Images,
+        "jpg" | "jpeg" | "jfif" | "jxl" | "png" | "gif" | "bmp" | "webp" | "heic" | "heif"
+        | "tif" | "tiff" | "svg" | "ico" | "raw" | "cr2" | "nef" | "arw" | "dng" | "avif"
+        | "psd" | "cr3" | "orf" | "rw2" | "raf" | "pef" | "srw" | "nrw" => Category::Images,
         "mp4" | "mkv" | "mov" | "avi" | "wmv" | "webm" | "m4v" | "flv" | "mpg" | "mpeg" | "3gp"
-        | "mts" | "m2ts" => Category::Videos,
+        | "3g2" | "mts" | "m2ts" | "m2t" | "ts" | "ogv" | "vob" | "asf" => Category::Videos,
         "mp3" | "wav" | "flac" | "aac" | "ogg" | "m4a" | "wma" | "opus" | "aiff" | "mid"
         | "midi" => Category::Audio,
         "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "odt" | "ods" | "odp"

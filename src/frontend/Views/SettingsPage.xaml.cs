@@ -34,6 +34,8 @@ public sealed partial class SettingsPage : Page
         BackdropBox.SelectedIndex = settings.Backdrop switch { BackdropKind.Mica => 1, BackdropKind.Solid => 2, _ => 0 };
         AdvancedToggle.IsOn = settings.AdvancedMode;
         AdminToggle.IsOn = settings.RunAsAdministrator;
+        AutoUpdateToggle.IsOn = settings.CheckForUpdatesAutomatically;
+        MediaSubfoldersToggle.IsOn = settings.MediaIncludeSubfolders;
         CustomAccentToggle.IsOn = settings.UseCustomAccent;
         AccentHexBox.Text = settings.CustomAccent;
         AccentEditor.Visibility = settings.UseCustomAccent ? Visibility.Visible : Visibility.Collapsed;
@@ -77,7 +79,7 @@ public sealed partial class SettingsPage : Page
         if (!AppEnvironment.IsPackaged)
         {
             CheckUpdatesButton.IsEnabled = ReleaseLinks.Repository is not null;
-            UpdateStatus.Text = "Checks GitHub for a newer release only when you ask. Updating keeps your settings and history.";
+            UpdateStatus.Text = "Checks GitHub for a newer release. Updating keeps your settings and history.";
         }
         else if (Windows.ApplicationModel.Package.Current.GetAppInstallerInfo() is null)
         {
@@ -98,6 +100,7 @@ public sealed partial class SettingsPage : Page
                 ReleaseVersion current = ReleaseVersion.FromAssembly(typeof(App).Assembly);
                 if (await UpdateCheck.FindNewerAsync(repository, current) is { } release)
                 {
+                    UpdateCheck.Announce(release);
                     UpdateStatus.Text = $"Version {release.Version} is available. Close cleanup, then replace Cleanup.exe or run the new setup.";
                     ReleaseDownloadsLink.NavigateUri = release.Page;
                     ReleaseDownloadsLink.Content = $"Get {release.Version}";
@@ -289,11 +292,24 @@ public sealed partial class SettingsPage : Page
         }
     }
 
+    private void OnAutoUpdateToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_initializing) SettingsService.Remember(s => s.CheckForUpdatesAutomatically = AutoUpdateToggle.IsOn);
+    }
+
     private void OnAdvancedToggled(object sender, RoutedEventArgs e)
     {
         if (!_initializing)
         {
             SettingsService.Update(s => s.AdvancedMode = AdvancedToggle.IsOn);
+        }
+    }
+
+    private void OnMediaSubfoldersToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_initializing)
+        {
+            SettingsService.Remember(s => s.MediaIncludeSubfolders = MediaSubfoldersToggle.IsOn);
         }
     }
 }

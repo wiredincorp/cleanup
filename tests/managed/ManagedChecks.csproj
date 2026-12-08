@@ -18,5 +18,7 @@
     <Compile Include="../../src/frontend/Services/ParamSfo.cs" Link="ParamSfo.cs" />
     <Compile Include="../../src/frontend/Services/EmulatorMetadata.cs" Link="EmulatorMetadata.cs" />
     <Compile Include="../../src/frontend/Services/GameInstallMetadata.cs" Link="GameInstallMetadata.cs" />
+    <Compile Include="../../src/frontend/Services/MediaLibraryScanner.cs" Link="MediaLibraryScanner.cs" />
+    <Compile Include="../../src/frontend/Services/DiskUsageAnalysis.cs" Link="DiskUsageAnalysis.cs" />
   </ItemGroup>
 </Project>

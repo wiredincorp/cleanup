@@ -8,14 +8,46 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="CleanupDialogBackgroundBrush" Color="#242429" />
+                    <SolidColorBrush x:Key="CleanupDialogBorderBrush" Color="#3D3D46" />
+                    <SolidColorBrush x:Key="CleanupPopupBackgroundBrush" Color="#28282E" />
+                    <SolidColorBrush x:Key="ContentDialogBackground" Color="#242429" />
+                    <SolidColorBrush x:Key="ContentDialogTopOverlay" Color="#2B2B31" />
+                    <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#28282E" />
+                    <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="#28282E" />
+                    <SolidColorBrush x:Key="FlyoutPresenterBackground" Color="#28282E" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="CleanupDialogBackgroundBrush" Color="#FCFCFE" />
+                    <SolidColorBrush x:Key="CleanupDialogBorderBrush" Color="#D4D4DC" />
+                    <SolidColorBrush x:Key="CleanupPopupBackgroundBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="ContentDialogBackground" Color="#FCFCFE" />
+                    <SolidColorBrush x:Key="ContentDialogTopOverlay" Color="#F4F4F8" />
+                    <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="FlyoutPresenterBackground" Color="#FFFFFF" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="CleanupDialogBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="CleanupDialogBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="CleanupPopupBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="ContentDialogBackground" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="ContentDialogTopOverlay" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="FlyoutPresenterBackground" Color="{ThemeResource SystemColorWindowColor}" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
             <Style x:Key="CleanupContentDialogStyle"
                    TargetType="ContentDialog"
                    BasedOn="{StaticResource DefaultContentDialogStyle}">
-                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="Background" Value="{ThemeResource CleanupDialogBackgroundBrush}" />
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
-                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CleanupDialogBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="CornerRadius" Value="10" />
             </Style>
             <Style TargetType="ContentDialog" BasedOn="{StaticResource CleanupContentDialogStyle}" />
         </ResourceDictionary>

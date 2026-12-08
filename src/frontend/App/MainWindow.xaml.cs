@@ -28,6 +28,12 @@ public sealed partial class MainWindow : Window
     private UIElement? _leaving;
     private int _navigation;
     private bool _selectingPreview;
+    private bool _sidebarCollapsed;
+    private UpdateCheck.Release? _update;
+
+    private const double ExpandedSidebarWidth = 260;
+    // 4 px pane padding each side around a 40 px item, so the 24 px icon column sits centered.
+    private const double CollapsedSidebarWidth = 48;
 
     public MainWindow()
     {
@@ -68,10 +74,123 @@ public sealed partial class MainWindow : Window
         {
             AppClosing.Begin();
             SettingsService.Changed -= ApplyAppearance;
+            UpdateCheck.Found -= ShowUpdate;
             if (ContentFrame.Content is SettingsPage settings) settings.FlushTint();
         };
 
+        var toggleSidebar = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.B, Modifiers = Windows.System.VirtualKeyModifiers.Control };
+        toggleSidebar.Invoked += (_, args) =>
+        {
+            args.Handled = true;
+            if (PaneToggleButton.Visibility == Visibility.Visible) SetSidebarCollapsed(!_sidebarCollapsed, animate: true);
+        };
+        PaneToggleButton.KeyboardAccelerators.Add(toggleSidebar);
+        PaneToggleButton.KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden;
+        SetSidebarCollapsed(SettingsService.Current.SidebarCollapsed, animate: false);
+        UpdateCheck.Found += ShowUpdate;
+
         Nav.SelectedIndex = 0;
+    }
+
+    private void OnPaneToggleClick(object sender, RoutedEventArgs e) => SetSidebarCollapsed(!_sidebarCollapsed, animate: true);
+
+    /// <summary>
+    /// Shows the sidebar as icons only, or with labels. The column changes width once; the content then glides
+    /// over on the compositor, so the motion keeps the display's refresh rate even on heavy pages.
+    /// </summary>
+    private void SetSidebarCollapsed(bool collapsed, bool animate)
+    {
+        bool changed = _sidebarCollapsed != collapsed;
+        _sidebarCollapsed = collapsed;
+        double before = SidebarColumn.Width.Value;
+        double after = collapsed ? CollapsedSidebarWidth : ExpandedSidebarWidth;
+        SidebarColumn.Width = new GridLength(after);
+        string action = collapsed ? "Expand sidebar" : "Collapse sidebar";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PaneToggleButton, action);
+        ToolTipService.SetToolTip(PaneToggleButton, action + " (Ctrl+B)");
+
+        foreach (FrameworkElement item in Nav.Items.OfType<FrameworkElement>().Concat(SettingsNav.Items.OfType<FrameworkElement>()).Append(PatchNotesButton))
+        {
+            // Labels are the last column of each item's grid; with them hidden, the name shows as a tooltip.
+            if ((item is ContentControl { Content: Grid row } ? row : null) is { } grid)
+                foreach (TextBlock label in grid.Children.OfType<TextBlock>())
+                {
+                    label.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+                    if (!collapsed && animate && changed) Motion.Enter(label, rise: 0);
+                }
+            ToolTipService.SetToolTip(item, collapsed ? Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(item) : null);
+        }
+        PlaceSelectionPanel();
+
+        if (changed)
+        {
+            SettingsService.Remember(settings => settings.SidebarCollapsed = collapsed);
+            if (animate) Motion.Glide(ContentFrame, (float)(before - after), clipLeft: true);
+        }
+    }
+
+    /// <summary>The Applications selection lives in the sidebar, or floats over the content while the sidebar is collapsed.</summary>
+    private void PlaceSelectionPanel()
+    {
+        if (_selectionPanel is not { } panel) return;
+        Panel? host = panel.Parent as Panel;
+        if (_sidebarCollapsed)
+        {
+            if (!ReferenceEquals(FloatingSelection.Child, panel))
+            {
+                host?.Children.Remove(panel);
+                panel.MaxHeight = Math.Max(0, RootGrid.ActualHeight - 160);
+                FloatingSelection.Child = panel;
+            }
+        }
+        else if (!ReferenceEquals(host, SelectionSlot))
+        {
+            FloatingSelection.Child = null;
+            panel.MaxHeight = SelectionSlot.ActualHeight;
+            SelectionSlot.Children.Add(panel);
+        }
+        UpdateFloatingSelection();
+    }
+
+    private void UpdateFloatingSelection() =>
+        FloatingSelection.Visibility = _sidebarCollapsed && FloatingSelection.Child is UIElement { Visibility: Visibility.Visible } && Sidebar.Visibility == Visibility.Visible
+            ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Shows the Update button for a newer release found at launch or from Settings.</summary>
+    private void ShowUpdate(UpdateCheck.Release release)
+    {
+        if (!DispatcherQueue.HasThreadAccess)
+        {
+            DispatcherQueue.TryEnqueue(() => ShowUpdate(release));
+            return;
+        }
+        if (AppClosing.Started) return;
+        bool first = _update is null;
+        _update = release;
+        UpdateText.Text = "Update";
+        string text = $"Cleanup {release.Version} is available";
+        ToolTipService.SetToolTip(UpdateButton, text + ". Open the release page.");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(UpdateButton, text);
+        if (ContentFrame.CurrentSourcePageType != typeof(CreditsPage)) UpdateButton.Visibility = Visibility.Visible;
+        if (first) Motion.PopIn(UpdateButton, TimeSpan.Zero);
+    }
+
+    private async void OnUpdateClick(object sender, RoutedEventArgs e)
+    {
+        if (_update is { } release) await Windows.System.Launcher.LaunchUriAsync(release.Page);
+    }
+
+    /// <summary>Checks once, a few seconds after launch, so the network never competes with the first page.</summary>
+    internal async void CheckForUpdatesInBackground()
+    {
+        if (AppEnvironment.IsPackaged || AppEnvironment.IsTestCopy || !SettingsService.Current.CheckForUpdatesAutomatically || ReleaseLinks.Repository is not { } repository) return;
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(4), AppClosing.Token);
+            ReleaseVersion current = ReleaseVersion.FromAssembly(typeof(App).Assembly);
+            if (await Task.Run(() => UpdateCheck.FindNewerAsync(repository, current, AppClosing.Token)) is { } release) UpdateCheck.Announce(release);
+        }
+        catch (Exception) { /* Offline or rate limited: Settings can still check by hand. */ }
     }
 
     private bool PrefersDark() => SettingsService.Current.Theme switch
@@ -103,6 +222,7 @@ public sealed partial class MainWindow : Window
             _appliedTint = tint;
         }
         if (SystemBackdrop is TintedAcrylicBackdrop acrylic) acrylic.Update(settings, dark);
+        if (SystemBackdrop is DwmAcrylicBackdrop system) system.SetDark(dark);
         SolidBackground.Background = new SolidColorBrush(_accessibility.HighContrast ? _uiSettings.GetColorValue(UIColorType.Background) : dark ? WindowMaterials.DarkSurface : WindowMaterials.LightSurface);
         SolidBackground.Visibility = SystemBackdrop is null ? Visibility.Visible : Visibility.Collapsed;
 
@@ -121,8 +241,6 @@ public sealed partial class MainWindow : Window
 
         AccentService.Apply(RootGrid);
     }
-
-    private void OnAccentClick(object sender, RoutedEventArgs e) => OpenSettings();
 
     private async void OnRunAsAdminClick(object sender, RoutedEventArgs e)
     {
@@ -194,7 +312,7 @@ public sealed partial class MainWindow : Window
 
     private void OnSelectionSlotSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (_selectionPanel is { } panel) panel.MaxHeight = Math.Max(0, e.NewSize.Height);
+        if (_selectionPanel is { } panel && !_sidebarCollapsed) panel.MaxHeight = Math.Max(0, e.NewSize.Height);
     }
 
     private void ShowSelectionPanel(bool show)
@@ -205,8 +323,10 @@ public sealed partial class MainWindow : Window
             _selectionPanel.RemoveRequested += OnRemoveSelection;
             _selectionPanel.ClearRequested += OnClearSelection;
             SelectionSlot.Children.Add(_selectionPanel);
+            PlaceSelectionPanel();
         }
         if (_selectionPanel is { } panel) panel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        UpdateFloatingSelection();
     }
 
     private void OnNavigationSelectionChanged(object sender, SelectionChangedEventArgs args)
@@ -216,9 +336,7 @@ public sealed partial class MainWindow : Window
         Navigate((item.Tag as string) switch
         {
             "core" => typeof(CorePage),
-            "organize" => typeof(OrganizePage),
-            "photos" => typeof(PhotosPage),
-            "videos" => typeof(VideosPage),
+            "organize" => typeof(OrganizeHubPage),
             "folders" => typeof(FoldersPage),
             "history" => typeof(HistoryPage),
             _ => typeof(ApplicationsPage),
@@ -243,14 +361,9 @@ public sealed partial class MainWindow : Window
 
     internal async Task OpenFolderPreviewAsync(string destination, string path)
     {
-        Type page = destination switch
-        {
-            "organize" => typeof(OrganizePage),
-            "photos" => typeof(PhotosPage),
-            "videos" => typeof(VideosPage),
-            _ => throw new ArgumentOutOfRangeException(nameof(destination)),
-        };
-        ListViewItem item = Nav.Items.OfType<ListViewItem>().First(row => Equals(row.Tag, destination));
+        if (destination is not ("organize" or "photos" or "videos")) throw new ArgumentOutOfRangeException(nameof(destination));
+        Type page = typeof(OrganizeHubPage);
+        ListViewItem item = Nav.Items.OfType<ListViewItem>().First(row => Equals(row.Tag, "organize"));
         SettingsNav.SelectedIndex = -1;
         _selectingPreview = true;
         try { Nav.SelectedItem = item; }
@@ -259,12 +372,7 @@ public sealed partial class MainWindow : Window
         int navigation = _navigation + 1;
         await NavigateAsync(page);
         if (AppClosing.Started || navigation != _navigation || ContentFrame.CurrentSourcePageType != page) return;
-        switch (ContentFrame.Content)
-        {
-            case OrganizePage organize: await organize.OpenFolderFromScanAsync(path); break;
-            case PhotosPage photos: await photos.OpenFolderFromScanAsync(path); break;
-            case VideosPage videos: await videos.OpenFolderFromScanAsync(path); break;
-        }
+        if (ContentFrame.Content is OrganizeHubPage organize) await organize.OpenFolderFromScanAsync(destination, path);
     }
 
     private async Task NavigateAsync(Type page)
@@ -274,7 +382,8 @@ public sealed partial class MainWindow : Window
         Sidebar.Visibility = credits ? Visibility.Collapsed : Visibility.Visible;
         TitleBrand.Visibility = credits ? Visibility.Collapsed : Visibility.Visible;
         TitleBackButton.Visibility = credits ? Visibility.Visible : Visibility.Collapsed;
-        AppearanceButton.Visibility = credits ? Visibility.Collapsed : Visibility.Visible;
+        PaneToggleButton.Visibility = credits ? Visibility.Collapsed : Visibility.Visible;
+        UpdateButton.Visibility = credits || _update is null ? Visibility.Collapsed : Visibility.Visible;
         AdminButton.Visibility = credits || App.IsAdministrator ? Visibility.Collapsed : Visibility.Visible;
         Grid.SetColumn(ContentFrame, credits ? 0 : 1);
         Grid.SetColumnSpan(ContentFrame, credits ? 2 : 1);

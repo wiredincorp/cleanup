@@ -19,6 +19,7 @@ internal static class WindowMaterials
     public static readonly Color LightSurface = Color.FromArgb(255, 0xF3, 0xF3, 0xF5);
 
     public static SystemBackdrop? Create(BackdropKind kind) => kind switch {
+        BackdropKind.Acrylic when DwmAcrylicBackdrop.IsSupported => new DwmAcrylicBackdrop(),
         BackdropKind.Acrylic when DesktopAcrylicController.IsSupported() => new DesktopAcrylicBackdrop(),
         BackdropKind.Mica when MicaController.IsSupported() => new MicaBackdrop(),
         _ => null,

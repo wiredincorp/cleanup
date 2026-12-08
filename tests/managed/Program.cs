@@ -235,4 +235,61 @@ Check("PS3 metadata uses the application version and keeps the title", () =>
     }
     finally { File.Delete(path); }
 });
+Check("media library scanner finds nested photos/videos across subfolders and ignores shortcuts", () =>
+{
+    string root = Path.Combine(Path.GetTempPath(), $"cleanup-media-scan-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(Path.Combine(root, "Camera Roll"));
+    Directory.CreateDirectory(Path.Combine(root, "2024", "06 - June"));
+    File.WriteAllText(Path.Combine(root, "desktop.ini"), "[.ShellClassInfo]");
+    File.WriteAllText(Path.Combine(root, "shortcut.lnk"), "lnk");
+    File.WriteAllBytes(Path.Combine(root, "Camera Roll", "trip.jpg"), new byte[120]);
+    File.WriteAllBytes(Path.Combine(root, "2024", "06 - June", "sunset.png"), new byte[240]);
+    File.WriteAllBytes(Path.Combine(root, "Camera Roll", "clip.mp4"), new byte[500]);
+    try
+    {
+        var shallow = MediaLibraryScanner.Scan(root, "photos", includeSubfolders: false, CancellationToken.None);
+        Assert(shallow.Items.Length == 0 && shallow.DirectSubfolderCount == 2);
+
+        var photos = MediaLibraryScanner.Scan(root, "photos", includeSubfolders: true, CancellationToken.None);
+        Assert(photos.Items.Length == 2);
+        Assert(photos.Folders.Length == 2);
+        Assert(photos.Items.All(i => !i.IsVideo));
+
+        var videos = MediaLibraryScanner.Scan(root, "videos", includeSubfolders: true, CancellationToken.None);
+        Assert(videos.Items.Length == 1 && videos.Items[0].IsVideo && videos.Items[0].FileName == "clip.mp4");
+
+        var mixed = MediaLibraryScanner.Scan(root, "photosAndVideos", includeSubfolders: true, CancellationToken.None);
+        Assert(mixed.Items.Length == 3);
+    }
+    finally { Directory.Delete(root, recursive: true); }
+});
+Check("disk usage analysis computes largest files, file types, and squarified treemap tiles", () =>
+{
+    string root = Path.Combine(Path.GetTempPath(), $"cleanup-disk-analysis-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(Path.Combine(root, "Videos"));
+    Directory.CreateDirectory(Path.Combine(root, "Docs"));
+    File.WriteAllBytes(Path.Combine(root, "Videos", "movie.mp4"), new byte[4000]);
+    File.WriteAllBytes(Path.Combine(root, "Videos", "clip.mp4"), new byte[1000]);
+    File.WriteAllBytes(Path.Combine(root, "Docs", "notes.pdf"), new byte[500]);
+    try
+    {
+        FolderScan.Result scan = FolderScan.Read(root, CancellationToken.None);
+        var largest = DiskUsageAnalysis.FindLargestFiles([scan.Root], "", null, 10, CancellationToken.None);
+        Assert(largest.Total == 3 && largest.Nodes[0].Name == "movie.mp4" && largest.Nodes[1].Name == "clip.mp4");
+
+        var mp4Only = DiskUsageAnalysis.FindLargestFiles([scan.Root], "", ".mp4", 10, CancellationToken.None);
+        Assert(mp4Only.Total == 2 && mp4Only.Nodes.All(n => n.Name.EndsWith(".mp4")));
+
+        var types = DiskUsageAnalysis.SummarizeFileTypes([scan.Root], "", CancellationToken.None);
+        Assert(types.Length == 2 && types[0].Extension == ".mp4" && types[0].FileCount == 2 && types[0].TotalBytes == 5000);
+
+        var inputs = scan.Root.Children.Select(n => new DiskUsageAnalysis.TreemapInput(n.Name, n.FullPath, n.Size, n.IsFolder, 0xFF3B82F6, n)).ToArray();
+        var tiles = DiskUsageAnalysis.ComputeTreemap(inputs, 800, 200);
+        Assert(tiles.Length == 2);
+        double totalArea = tiles.Sum(t => t.Width * t.Height);
+        Assert(Math.Abs(totalArea - 800 * 200) < 1.0);
+        Assert(tiles.All(t => t.Width > 0 && t.Height > 0));
+    }
+    finally { Directory.Delete(root, recursive: true); }
+});
 Console.WriteLine($"{passed} managed regression checks passed.");

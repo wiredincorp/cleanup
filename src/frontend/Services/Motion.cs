@@ -5,6 +5,7 @@ using Microsoft.UI.Composition;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Media;
 using Windows.UI.ViewManagement;
 
 namespace Cleanup.Services;
@@ -27,7 +28,7 @@ internal static class Motion
 
     private static readonly UISettings Ui = new();
     private static readonly List<(WeakReference<UIElement> Element, float Rise)> Registrations = [];
-    private sealed record TweenRegistration(DispatcherQueueTimer Timer, Action Unsubscribe);
+    private sealed record TweenRegistration(Action Unsubscribe);
     private static readonly ConditionalWeakTable<object, TweenRegistration> Tweens = new();
 
     static Motion()
@@ -155,19 +156,20 @@ internal static class Motion
     }
 
     /// <summary>
-    /// Calls <paramref name="apply"/> once per frame with a value that eases from 0 to 1 over
+    /// Calls <paramref name="apply"/> once per displayed frame with a value that eases from 0 to 1 over
     /// <paramref name="duration"/>, after <paramref name="delay"/>. Use it for values that must move smoothly, such as
     /// a ring's share or a bar's length. It replaces any tween already running for the same <paramref name="owner"/>.
     /// Call only when <see cref="Enabled"/>; otherwise set the final value directly.
     /// </summary>
+    /// <remarks>
+    /// Frames come from <see cref="CompositionTarget.Rendering"/>, so the value moves at the display's refresh
+    /// rate (60, 120, 144 Hz or more) and in step with it, rather than on a 16 ms timer that drifts against it.
+    /// </remarks>
     public static void Tween(object owner, DispatcherQueue queue, TimeSpan duration, TimeSpan delay, Action<double> apply)
     {
         Stop(owner);
         var clock = Stopwatch.StartNew();
-        DispatcherQueueTimer timer = queue.CreateTimer();
-        timer.Interval = TimeSpan.FromMilliseconds(16);
-        timer.IsRepeating = true;
-        void Tick(DispatcherQueueTimer sender, object args)
+        void Tick(object? sender, object args)
         {
             if (AppClosing.Started)
             {
@@ -182,9 +184,8 @@ internal static class Motion
                 Stop(owner);
             }
         }
-        timer.Tick += Tick;
-        Tweens.AddOrUpdate(owner, new(timer, () => timer.Tick -= Tick));
-        timer.Start();
+        CompositionTarget.Rendering += Tick;
+        Tweens.AddOrUpdate(owner, new(() => CompositionTarget.Rendering -= Tick));
     }
 
     /// <summary>Ends a tween started for <paramref name="owner"/>, leaving the value where it is.</summary>
@@ -192,10 +193,93 @@ internal static class Motion
     {
         if (Tweens.TryGetValue(owner, out TweenRegistration? registration))
         {
-            registration.Timer.Stop();
             registration.Unsubscribe();
             Tweens.Remove(owner);
         }
+    }
+
+    /// <summary>
+    /// Slides an element sideways into place from <paramref name="fromX"/> while it fades in. Used for tabs, so the
+    /// next tab arrives from the side it sits on.
+    /// </summary>
+    public static void SlideIn(UIElement element, float fromX)
+    {
+        Visual visual = ElementCompositionPreview.GetElementVisual(element);
+        ElementCompositionPreview.SetIsTranslationEnabled(element, true);
+        visual.StopAnimation(nameof(Visual.Opacity));
+        visual.StopAnimation("Translation");
+        if (!Enabled)
+        {
+            visual.Opacity = 1;
+            visual.Properties.InsertVector3("Translation", Vector3.Zero);
+            return;
+        }
+        Compositor compositor = visual.Compositor;
+        ScalarKeyFrameAnimation fade = compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(0f, 0f);
+        fade.InsertKeyFrame(1f, 1f, Arrive(compositor));
+        fade.Duration = EnterDuration;
+        Vector3KeyFrameAnimation slide = compositor.CreateVector3KeyFrameAnimation();
+        slide.InsertKeyFrame(0f, new Vector3(fromX, 0, 0));
+        slide.InsertKeyFrame(1f, Vector3.Zero, Arrive(compositor));
+        slide.Duration = TimeSpan.FromMilliseconds(320);
+        visual.StartAnimation(nameof(Visual.Opacity), fade);
+        visual.StartAnimation("Translation", slide);
+    }
+
+    /// <summary>Slides an element sideways to <paramref name="toX"/> while it fades out. Finishes when it is gone.</summary>
+    public static async Task SlideOut(UIElement element, float toX)
+    {
+        Visual visual = ElementCompositionPreview.GetElementVisual(element);
+        ElementCompositionPreview.SetIsTranslationEnabled(element, true);
+        if (!Enabled) return;
+        Compositor compositor = visual.Compositor;
+        ScalarKeyFrameAnimation fade = compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(1f, 0f, Depart(compositor));
+        fade.Duration = ExitDuration;
+        Vector3KeyFrameAnimation slide = compositor.CreateVector3KeyFrameAnimation();
+        slide.InsertKeyFrame(1f, new Vector3(toX, 0, 0), Depart(compositor));
+        slide.Duration = ExitDuration;
+        visual.StartAnimation(nameof(Visual.Opacity), fade);
+        visual.StartAnimation("Translation", slide);
+        await Task.Delay(ExitDuration);
+    }
+
+    /// <summary>
+    /// Shows an element that has just been laid out <paramref name="shift"/> pixels to the left of where it was
+    /// (negative: to the right) gliding there instead of jumping. Only the composition visual moves, so the page is
+    /// laid out once rather than on every frame. With <paramref name="clipLeft"/>, the part that would cross its
+    /// own left edge is hidden, so it never draws over whatever sits beside it.
+    /// </summary>
+    public static void Glide(UIElement element, float shift, bool clipLeft)
+    {
+        Visual visual = ElementCompositionPreview.GetElementVisual(element);
+        ElementCompositionPreview.SetIsTranslationEnabled(element, true);
+        visual.StopAnimation("Translation");
+        if (!Enabled || shift == 0)
+        {
+            visual.Properties.InsertVector3("Translation", Vector3.Zero);
+            visual.Clip = null;
+            return;
+        }
+        Compositor compositor = visual.Compositor;
+        TimeSpan duration = TimeSpan.FromMilliseconds(260);
+        Vector3KeyFrameAnimation slide = compositor.CreateVector3KeyFrameAnimation();
+        slide.InsertKeyFrame(0f, new Vector3(shift, 0, 0));
+        slide.InsertKeyFrame(1f, Vector3.Zero, Arrive(compositor));
+        slide.Duration = duration;
+        visual.StartAnimation("Translation", slide);
+        if (clipLeft && shift < 0)
+        {
+            InsetClip clip = compositor.CreateInsetClip();
+            visual.Clip = clip;
+            ScalarKeyFrameAnimation inset = compositor.CreateScalarKeyFrameAnimation();
+            inset.InsertKeyFrame(0f, -shift);
+            inset.InsertKeyFrame(1f, 0f, Arrive(compositor));
+            inset.Duration = duration;
+            clip.StartAnimation(nameof(InsetClip.LeftInset), inset);
+        }
+        else visual.Clip = null;
     }
 
     /// <summary>Scales and fades a small element in, optionally after a delay.</summary>

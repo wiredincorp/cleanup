@@ -30,6 +30,9 @@ public partial class App : Application
     public App()
     {
         PerformanceAudit.Mark("runtimeStarted");
+        // The disk analyzer builds a tree of millions of nodes on several threads. A blocking full collection of
+        // that heap froze the window for up to a second; background collections keep the UI thread running.
+        System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
         // Unpackaged builds otherwise find their resources through the executable's
         // file name, so a renamed download such as "Cleanup (1).exe" failed to parse
         // any XAML. Point XAML at the app's PRI file explicitly instead.
@@ -136,6 +139,7 @@ public partial class App : Application
         MainWindow.Activate();
         PerformanceAudit.Mark("activated");
         if (!isolated) PublishWindowHandle(WinRT.Interop.WindowNative.GetWindowHandle(MainWindow));
+        if (!isolated && !options.Enabled && !options.UiSmoke && MainWindow is MainWindow main) main.CheckForUpdatesInBackground();
     }
 
     /// <summary>
