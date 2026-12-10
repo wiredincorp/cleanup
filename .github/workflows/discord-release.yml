@@ -1,0 +1,58 @@
+name: Discord release announcements
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Published release tag to preview, for example v0.1.8-rc.1'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    if: github.repository == 'wiredincorp/cleanup' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Preview release card in the run summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          tag=$(jq -rn --arg tag "$RELEASE_TAG" '$tag | @uri')
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$RUNNER_TEMP/cleanup-release.json"
+          node scripts/discord-release.mjs preview "$RUNNER_TEMP/cleanup-release.json" --markdown >> "$GITHUB_STEP_SUMMARY"
+
+  announce:
+    if: >-
+      github.repository == 'wiredincorp/cleanup' && github.event_name == 'release' &&
+      vars.CLEANUP_DISCORD_RELEASES_SINCE != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: discord-release-announcements
+    concurrency:
+      group: cleanup-discord-release-${{ github.event.release.id }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Read published release and uploaded assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        run: gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > "$RUNNER_TEMP/cleanup-release.json"
+      - name: Announce in Discord
+        env:
+          CLEANUP_DISCORD_RELEASES_SINCE: ${{ vars.CLEANUP_DISCORD_RELEASES_SINCE }}
+          CLEANUP_DISCORD_BOT_TOKEN: ${{ secrets.CLEANUP_DISCORD_BOT_TOKEN }}
+        run: node scripts/discord-release.mjs publish "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/cleanup-release.json"
