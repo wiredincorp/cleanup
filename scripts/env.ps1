@@ -15,16 +15,21 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
 }
 
 # .NET: global.json pins the SDK. Prefer a machine-wide install that has it,
-# otherwise use a user-local SDK in %USERPROFILE%\.dotnet.
+# otherwise use a user-local SDK in %USERPROFILE%\.dotnet. global.json does not
+# roll forward, so look for the exact version everywhere before settling for a
+# later feature band.
 $requiredSdk = (Get-Content (Join-Path $RepoRoot 'global.json') -Raw | ConvertFrom-Json).sdk.version
 $requiredMajorMinor = ($requiredSdk -split '\.')[0..1] -join '.'
 $dotnetRoot = $null
-foreach ($candidate in @("$env:ProgramFiles\dotnet", "$env:USERPROFILE\.dotnet")) {
-    $exe = Join-Path $candidate 'dotnet.exe'
-    if ((Test-Path $exe) -and ((& $exe --list-sdks) -match "^$([regex]::Escape($requiredMajorMinor))\.")) {
-        $dotnetRoot = $candidate
-        break
+foreach ($pattern in @("^$([regex]::Escape($requiredSdk)) ", "^$([regex]::Escape($requiredMajorMinor))\.")) {
+    foreach ($candidate in @("$env:ProgramFiles\dotnet", "$env:USERPROFILE\.dotnet")) {
+        $exe = Join-Path $candidate 'dotnet.exe'
+        if ((Test-Path $exe) -and ((& $exe --list-sdks) -match $pattern)) {
+            $dotnetRoot = $candidate
+            break
+        }
     }
+    if ($dotnetRoot) { break }
 }
 if (-not $dotnetRoot) {
     throw ".NET SDK $requiredSdk (or a later $requiredMajorMinor feature band) was not found. Install it from https://dotnet.microsoft.com/download"
