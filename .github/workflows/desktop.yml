@@ -30,7 +30,7 @@ jobs:
           rustup toolchain install $pin --profile minimal --component clippy,rustfmt --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw 'Rust installation failed.' }
       - name: Build portable EXE and self-contained setup
-        run: ./scripts/package-desktop.ps1 -Version 0.1.8 -ReleaseTag v0.1.8-rc.1
+        run: ./scripts/package-desktop.ps1 -Version 0.1.8 -ReleaseTag v0.1.8-rc.2
       - name: Verify per-user setup install and uninstall
         run: ./scripts/verify-desktop-installer.ps1 -Version 0.1.8
       - name: Verify portable first launch
