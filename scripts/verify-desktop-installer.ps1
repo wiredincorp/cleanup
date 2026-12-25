@@ -22,6 +22,27 @@ $marker = Join-Path $dataDirectory ('installer-preservation-' + [guid]::NewGuid(
 New-Item -ItemType Directory -Path $dataDirectory -Force | Out-Null
 Set-Content -LiteralPath $marker 'installer data preservation test'
 try {
+    # Exercise the in-app installer upgrade path: wait for a running PID, reuse the previous
+    # install directory via UsePreviousAppDir=yes, preserve user data, and pass selftest again.
+    $waitTarget = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-Command','Start-Sleep -Seconds 2') -WindowStyle Hidden -PassThru
+    try {
+        $upgraded = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS','/SP-',('/WAITPID=' + $waitTarget.Id),('/LOG="' + (Join-Path $testRoot 'upgrade.log') + '"')) -WindowStyle Hidden -PassThru
+        if (-not $upgraded.WaitForExit(60000) -or $upgraded.ExitCode -ne 0) { throw "In-place desktop upgrade failed (exit $($upgraded.ExitCode))." }
+        if (-not $waitTarget.HasExited) { throw 'Installer upgrade did not wait for /WAITPID to exit.' }
+    } finally {
+        if ($waitTarget -and -not $waitTarget.HasExited) { Stop-Process -Id $waitTarget.Id -Force -ErrorAction SilentlyContinue }
+    }
+    $recordedLocation = ((Get-ItemProperty -LiteralPath $registration).InstallLocation).TrimEnd('\')
+    if ($recordedLocation -ne $installDirectory.TrimEnd('\')) { throw "In-place upgrade changed install location from '$installDirectory' to '$recordedLocation'." }
+    if (-not (Test-Path (Join-Path $installDirectory 'Cleanup.exe'))) { throw 'In-place upgrade did not leave Cleanup.exe in the previous install directory.' }
+    if (-not (Test-Path $marker)) { throw 'In-place upgrade removed app data.' }
+    $upgradeReportPath = Join-Path $testRoot 'launch-after-upgrade.json'
+    $afterUpgrade = Start-Process -FilePath (Join-Path $installDirectory 'Cleanup.exe') -ArgumentList @('--selftest','--report',('"' + $upgradeReportPath + '"'),'--fixture-dir',('"' + (Join-Path $testRoot 'moves-after-upgrade') + '"'),'--local-app-data-root',('"' + (Join-Path $testRoot 'profile') + '"')) -WindowStyle Hidden -PassThru
+    if (-not $afterUpgrade.WaitForExit(45000)) { throw 'Upgraded app startup test timed out.' }
+    if (-not (Test-Path $upgradeReportPath)) { throw "Upgraded app did not write its test report (exit $($afterUpgrade.ExitCode))." }
+    $upgradeReport = Get-Content $upgradeReportPath -Raw | ConvertFrom-Json
+    if ($upgradeReport.fatal -or $upgradeReport.errors.Count -or $upgradeReport.process.packaged -ne $false -or $upgradeReport.nativeCore.abiVersion -ne 3) { throw 'Upgraded app failed unpackaged WinUI/native-core verification.' }
+
     $uninstaller = Join-Path $installDirectory 'unins000.exe'
     $uninstalled = Start-Process -FilePath $uninstaller -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -WindowStyle Hidden -PassThru
     if (-not $uninstalled.WaitForExit(45000) -or $uninstalled.ExitCode -ne 0) { throw 'Uninstaller failed.' }
@@ -33,5 +54,5 @@ try {
 } finally {
     if (Test-Path $marker) { Remove-Item -LiteralPath $marker }
 }
-Write-Output 'Passed: per-user setup, unpackaged WinUI startup, native ABI, inventory scan, disposable file moves, persistence, uninstall, and user-data preservation.'
+Write-Output 'Passed: per-user setup, in-place /WAITPID upgrade, unpackaged WinUI startup, native ABI, inventory scan, disposable file moves, persistence, uninstall, and user-data preservation.'
 Write-Output "Private verification report: $reportPath"
