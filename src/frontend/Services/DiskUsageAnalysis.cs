@@ -349,7 +349,8 @@ internal static class DiskUsageAnalysis
 
     /// <summary>
     /// Moves a non-system file or folder to the Windows Recycle Bin. When the bin can't hold it, Windows asks
-    /// before deleting anything permanently. Drives without a Recycle Bin are refused.
+    /// before deleting anything permanently. Drives without a Recycle Bin are refused. A bin turned off in
+    /// Windows is not detected: Windows then deletes at once.
     /// </summary>
     public static void SendToRecycleBin(string path, nint ownerWindow = 0)
     {
