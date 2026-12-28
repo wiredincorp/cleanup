@@ -1,9 +1,9 @@
-# Opt-in subfolder scanning for Photos and Videos
+# Subfolder scanning for Photos and Videos
 
 Photos and Videos can scan up to eight levels below the selected folder when
-Include subfolders is enabled. The 20,000-entry limit covers the entire scan.
-Opt-in traversal supports camera import trees while preserving the original
-one-folder scope of Organize and the default media scan.
+Include subfolders is enabled, which is the default since 0.1.8-rc.2. The 20,000-entry limit covers the entire scan.
+Traversal supports camera import trees while preserving the original one-folder
+scope of Organize. Turning the option off limits a media scan to one folder.
 
 Traversal leaves linked, hidden, system, online-only, and protected directories
 alone. It also skips the destination subtree when the destination is inside the
