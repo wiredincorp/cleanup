@@ -31,7 +31,7 @@ Collection is confined to this explicit diagnostic mode; ordinary application be
   preview/apply/undo with unique disposable files.
   It requires isolated diagnostic paths, and normal singleton/cache initialization remains active.
 - The feasibility test also exercises the production organizer; probe moves remain separate diagnostics.
-- `verify-dependencies.ps1 -InstallAuditTool` installs cargo-audit 0.22.2 in ignored artifacts
+- `verify-dependencies.ps1 -InstallAuditTool` downloads RustSec's cargo-audit 0.22.2 build, checks its pinned SHA-256
   and runs RustSec plus NuGet transitive checks. Missing tools, unreachable advisory sources,
   reported vulnerabilities and audit warnings fail the check. CI runs it before release draft creation.
 - `package-desktop.ps1 -Version <x.y.z> -ReleaseTag <v...>` embeds the full release version.
