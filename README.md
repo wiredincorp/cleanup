@@ -37,7 +37,7 @@ Open-source source and developer build notes are in the [development guide](docs
 ## Added in 0.1.8
 
 - **Photos** and **Videos** sort by capture date, then a date in the file name, then the date the file last changed. The preview shows which one was used.
-- **Options** can include subfolders, sort photos and videos together, use day folders, put screenshots in their own folder, or rename files by date. All of these are off until you turn them on.
+- **Options** can include subfolders, sort photos and videos together, use day folders, put screenshots in their own folder, or rename files by date. Subfolders are included by default; the others are off until you turn them on.
 - Live Photos and sidecar files move together, and undo checks the whole group before putting any of it back.
 - **Find exact duplicates** is optional. It compares file contents and moves reviewed copies to **Duplicates**. Nothing is deleted.
 - **Folders** can scan this PC, one drive, or one folder. Sort by **Size on disk**, review skipped paths in **Scan log**, or send a folder to **Organize**, **Photos**, or **Videos**. Administrator mode can read the NTFS file table directly on supported drives.
