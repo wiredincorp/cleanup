@@ -341,8 +341,16 @@ internal static class DiskUsageAnalysis
     private const ushort FOF_NOCONFIRMATION = 0x0010;
     private const ushort FOF_ALLOWUNDO = 0x0040;
     private const ushort FOF_NOERRORUI = 0x0400;
+    private const ushort FOF_WANTNUKEWARNING = 0x4000;
 
-    /// <summary>Moves a non-system file or folder to the Windows Recycle Bin (never permanent delete).</summary>
+    // Without the last flag, FOF_NOCONFIRMATION also answers yes to permanently deleting an item the
+    // Recycle Bin can't hold, such as one larger than the bin or on a network drive.
+    internal const ushort RecycleFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING;
+
+    /// <summary>
+    /// Moves a non-system file or folder to the Windows Recycle Bin. When the bin can't hold it, Windows asks
+    /// before deleting anything permanently.
+    /// </summary>
     public static void SendToRecycleBin(string path, nint ownerWindow = 0)
     {
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
@@ -353,15 +361,29 @@ internal static class DiskUsageAnalysis
         if (!File.Exists(full) && !Directory.Exists(full))
             throw new FileNotFoundException("That item no longer exists.", full);
 
-        var op = new SHFILEOPSTRUCTW
+        int result = 0;
+        bool cancelled = false;
+        // Shell file operations, and the warning they can show, expect a single-threaded COM apartment.
+        var shell = new Thread(() =>
         {
-            hwnd = ownerWindow,
-            wFunc = FO_DELETE,
-            pFrom = full + "\0\0",
-            fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT,
-        };
-        int result = SHFileOperationW(ref op);
-        if (result != 0 || op.fAnyOperationsAborted != 0)
+            var op = new SHFILEOPSTRUCTW
+            {
+                hwnd = ownerWindow,
+                wFunc = FO_DELETE,
+                pFrom = full + "\0\0",
+                fFlags = RecycleFlags,
+            };
+            result = SHFileOperationW(ref op);
+            cancelled = op.fAnyOperationsAborted != 0;
+        });
+        shell.SetApartmentState(ApartmentState.STA);
+        shell.Start();
+        shell.Join();
+        if (cancelled)
+            throw new IOException("Cancelled; it was left unchanged.");
+        if (result != 0)
             throw new IOException($"Windows couldn't move this item to the Recycle Bin (error {result}).");
+        if (File.Exists(full) || Directory.Exists(full))
+            throw new IOException("Some files are in use and were left in place.");
     }
 }
