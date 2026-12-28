@@ -344,12 +344,12 @@ internal static class DiskUsageAnalysis
     private const ushort FOF_WANTNUKEWARNING = 0x4000;
 
     // Without the last flag, FOF_NOCONFIRMATION also answers yes to permanently deleting an item the
-    // Recycle Bin can't hold, such as one larger than the bin or on a network drive.
+    // Recycle Bin can't hold, such as one larger than the bin.
     internal const ushort RecycleFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING;
 
     /// <summary>
     /// Moves a non-system file or folder to the Windows Recycle Bin. When the bin can't hold it, Windows asks
-    /// before deleting anything permanently.
+    /// before deleting anything permanently. Drives without a Recycle Bin are refused.
     /// </summary>
     public static void SendToRecycleBin(string path, nint ownerWindow = 0)
     {
@@ -358,6 +358,8 @@ internal static class DiskUsageAnalysis
             throw new IOException("Protected Windows folders and system files cannot be removed.");
         if (Path.GetPathRoot(full) is { } root && string.Equals(Path.TrimEndingDirectorySeparator(root), full, StringComparison.OrdinalIgnoreCase))
             throw new IOException("A whole drive cannot be moved to the Recycle Bin.");
+        if (!HasRecycleBin(full))
+            throw new IOException("This drive has no Recycle Bin, so the item was left unchanged.");
         if (!File.Exists(full) && !Directory.Exists(full))
             throw new FileNotFoundException("That item no longer exists.", full);
 
@@ -385,5 +387,16 @@ internal static class DiskUsageAnalysis
             throw new IOException($"Windows couldn't move this item to the Recycle Bin (error {result}).");
         if (File.Exists(full) || Directory.Exists(full))
             throw new IOException("Some files are in use and were left in place.");
+    }
+
+    /// <summary>
+    /// Windows permanently deletes from network drives without its usual warning, and removable drives normally
+    /// have no Recycle Bin, so only fixed drives count.
+    /// </summary>
+    internal static bool HasRecycleBin(string fullPath)
+    {
+        string? root = Path.GetPathRoot(fullPath);
+        return !string.IsNullOrEmpty(root) && !root.StartsWith(@"\\", StringComparison.Ordinal)
+            && new DriveInfo(root).DriveType == DriveType.Fixed;
     }
 }

@@ -357,8 +357,12 @@ Check("disk usage analysis computes largest files, file types, and squarified tr
     }
     finally { Directory.Delete(root, recursive: true); }
 });
-Check("the disk analyzer lets Windows warn before an item skips the Recycle Bin", () =>
-    Assert((DiskUsageAnalysis.RecycleFlags & 0x4040) == 0x4040)); // FOF_ALLOWUNDO | FOF_WANTNUKEWARNING
+Check("the disk analyzer never skips the Recycle Bin silently", () =>
+{
+    Assert((DiskUsageAnalysis.RecycleFlags & 0x4040) == 0x4040); // FOF_ALLOWUNDO | FOF_WANTNUKEWARNING
+    Assert(DiskUsageAnalysis.HasRecycleBin(Path.Combine(Environment.SystemDirectory, "fixture.bin")));
+    Assert(!DiskUsageAnalysis.HasRecycleBin(@"\\localhost\share\fixture.bin"));
+});
 Check("the welcome tour opens on first launch only, never in automated runs, and can be forced", () => {
     Assert(OnboardingLaunch.ShouldShow(["Cleanup.exe"], completed: false));
     Assert(!OnboardingLaunch.ShouldShow(["Cleanup.exe"], completed: true));
