@@ -341,8 +341,17 @@ internal static class DiskUsageAnalysis
     private const ushort FOF_NOCONFIRMATION = 0x0010;
     private const ushort FOF_ALLOWUNDO = 0x0040;
     private const ushort FOF_NOERRORUI = 0x0400;
+    private const ushort FOF_WANTNUKEWARNING = 0x4000;
 
-    /// <summary>Moves a non-system file or folder to the Windows Recycle Bin (never permanent delete).</summary>
+    // Without the last flag, FOF_NOCONFIRMATION also answers yes to permanently deleting an item the
+    // Recycle Bin can't hold, such as one larger than the bin.
+    internal const ushort RecycleFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING;
+
+    /// <summary>
+    /// Moves a non-system file or folder to the Windows Recycle Bin. When the bin can't hold it, Windows asks
+    /// before deleting anything permanently. Drives without a Recycle Bin are refused. A bin turned off in
+    /// Windows is not detected: Windows then deletes at once.
+    /// </summary>
     public static void SendToRecycleBin(string path, nint ownerWindow = 0)
     {
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
@@ -350,18 +359,45 @@ internal static class DiskUsageAnalysis
             throw new IOException("Protected Windows folders and system files cannot be removed.");
         if (Path.GetPathRoot(full) is { } root && string.Equals(Path.TrimEndingDirectorySeparator(root), full, StringComparison.OrdinalIgnoreCase))
             throw new IOException("A whole drive cannot be moved to the Recycle Bin.");
+        if (!HasRecycleBin(full))
+            throw new IOException("This drive has no Recycle Bin, so the item was left unchanged.");
         if (!File.Exists(full) && !Directory.Exists(full))
             throw new FileNotFoundException("That item no longer exists.", full);
 
-        var op = new SHFILEOPSTRUCTW
+        int result = 0;
+        bool cancelled = false;
+        // Shell file operations, and the warning they can show, expect a single-threaded COM apartment.
+        var shell = new Thread(() =>
         {
-            hwnd = ownerWindow,
-            wFunc = FO_DELETE,
-            pFrom = full + "\0\0",
-            fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT,
-        };
-        int result = SHFileOperationW(ref op);
-        if (result != 0 || op.fAnyOperationsAborted != 0)
+            var op = new SHFILEOPSTRUCTW
+            {
+                hwnd = ownerWindow,
+                wFunc = FO_DELETE,
+                pFrom = full + "\0\0",
+                fFlags = RecycleFlags,
+            };
+            result = SHFileOperationW(ref op);
+            cancelled = op.fAnyOperationsAborted != 0;
+        });
+        shell.SetApartmentState(ApartmentState.STA);
+        shell.Start();
+        shell.Join();
+        if (cancelled)
+            throw new IOException("Cancelled; it was left unchanged.");
+        if (result != 0)
             throw new IOException($"Windows couldn't move this item to the Recycle Bin (error {result}).");
+        if (File.Exists(full) || Directory.Exists(full))
+            throw new IOException("Some files are in use and were left in place.");
+    }
+
+    /// <summary>
+    /// Windows permanently deletes from network drives without its usual warning, and removable drives normally
+    /// have no Recycle Bin, so only fixed drives count.
+    /// </summary>
+    internal static bool HasRecycleBin(string fullPath)
+    {
+        string? root = Path.GetPathRoot(fullPath);
+        return !string.IsNullOrEmpty(root) && !root.StartsWith(@"\\", StringComparison.Ordinal)
+            && new DriveInfo(root).DriveType == DriveType.Fixed;
     }
 }
